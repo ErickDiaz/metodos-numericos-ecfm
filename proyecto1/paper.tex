@@ -1,0 +1,745 @@
+\documentclass[12pt,a4paper]{article}
+
+%% ── Paquetes ──────────────────────────────────────────────────────────────────
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+
+%% Matemáticas
+\usepackage{amsmath,amssymb,amsfonts}
+
+%% Figuras y tablas
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{subcaption}
+
+%% Geometría de página (estilo Elsevier/JCP)
+\usepackage[top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm]{geometry}
+
+%% Interlineado
+\usepackage{setspace}
+\onehalfspacing
+
+%% Secciones y abstract
+\usepackage{abstract}
+\renewcommand{\abstractnamefont}{\normalfont\bfseries}
+
+%% Encabezados
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Métodos Numéricos Avanzados — ECFM/USAC}
+\fancyhead[R]{\small 2026}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+%% Referencias
+\usepackage[numbers,sort&compress]{natbib}
+\bibliographystyle{unsrtnat}
+
+%% Hipervínculos
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,
+            urlcolor=blue!60!black]{hyperref}
+
+%% Código (por si se quiere incluir fragmentos)
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\small,breaklines=true}
+
+%% ── Metadatos ─────────────────────────────────────────────────────────────────
+\title{\large\bfseries Análisis Numérico del Péndulo Simple y Doble:\\
+  Integradores Simpléticos, Caos Determinista\\
+  y Redes Neuronales Informadas por la Física}
+
+\author{Erick Díaz\\[4pt]
+  \small Escuela de Ciencias Físicas y Matemáticas, Programas de Maestría\\
+  \small Universidad de San Carlos de Guatemala\\
+  \small \texttt{erick.diaz@ecfm.usac.edu.gt}}
+
+\date{Mayo 2026}
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+%% ── Abstract ──────────────────────────────────────────────────────────────────
+\begin{abstract}
+Se presenta un estudio computacional comparativo de cuatro métodos de
+integración numérica ---Euler explícito, Euler simpléctico, Runge-Kutta de
+cuarto orden (RK4) y Velocity Verlet--- aplicados al péndulo simple y al
+péndulo doble. Para el péndulo simple se analiza la conservación de energía
+mecánica, el retrato de fase y el orden de convergencia global de cada
+integrador. Para el péndulo doble se explora la transición al caos
+determinista mediante cinco regímenes de condiciones iniciales, se
+cuantifica la sensibilidad a perturbaciones iniciales a través de un péndulo
+sombra con $\delta\theta_1 = 10^{-3}$~rad, y se estima el mayor exponente de
+Lyapunov. Adicionalmente, se entrena una Red Neuronal Informada por la Física
+(\textit{Physics-Informed Neural Network}, PINN) para el péndulo simple, cuya
+función de pérdida incorpora el residuo de la ecuación diferencial ordinaria
+como regularizador. Los resultados muestran que los integradores simpléticos
+preservan la estructura hereditaria del Hamiltoniano, que el caos en el
+péndulo doble se manifiesta mediante la divergencia exponencial de trayectorias
+cercanas ($\lambda_1 \sim 1.5$--$5.0$~s$^{-1}$), y que la PINN reproduce
+fielmente la solución con tan solo 20 puntos de entrenamiento ruidosos.
+
+\medskip
+\noindent\textbf{Palabras clave:} péndulo doble, caos determinista,
+Runge-Kutta, integración simpléctica, PINN, exponente de Lyapunov.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Introducción}
+\label{sec:intro}
+%% ─────────────────────────────────────────────────────────────────────────────
+
+El péndulo es uno de los sistemas dinámicos más estudiados en la física
+clásica. Su versión simple constituye el arquetipo de los sistemas con un
+grado de libertad, integrables y con conservación de energía
+\cite{gitterman2010chaotic}. El péndulo doble, en cambio, es un sistema
+Hamiltoniano de dos grados de libertad que exhibe caos determinista cuando
+la energía total supera un umbral crítico, convirtiéndolo en un banco de
+pruebas canónico para el estudio de sensibilidad a condiciones iniciales,
+exponentes de Lyapunov y el espacio de fases de sistemas no lineales
+\cite{gitterman2010chaotic,landau2015computational}.
+
+Desde el punto de vista numérico, la integración de ecuaciones diferenciales
+ordinarias (EDO) no lineales plantea desafíos relativos a la conservación de
+invariantes (energía, volumen en el espacio de fases) y al orden de
+convergencia. Los métodos simpléticos ---Euler simpléctico y Velocity
+Verlet--- son particularmente adecuados para sistemas Hamiltonianos porque
+preservan la estructura simpléctica del flujo, garantizando una oscilación
+acotada del error de energía en lugar de la deriva secular que exhibe el
+método de Euler explícito \cite{burden2015numerical,hjorth2023intro}.
+
+Paralelamente, las Redes Neuronales Informadas por la Física (PINN)
+\cite{raissi2019physics} han emergido como una alternativa para resolver
+EDO y EDP incorporando el residuo de la ecuación como término de
+regularización en la función de pérdida. Esto permite que la red aprenda
+soluciones físicamente consistentes incluso con datos escasos o ruidosos,
+lo cual resulta de interés en contextos donde las mediciones experimentales
+son limitadas.
+
+El objetivo del presente trabajo es triple: (1)~comparar cuatro integradores
+numéricos en términos de precisión, conservación de energía y orden de
+convergencia para el péndulo simple; (2)~analizar los regímenes caóticos del
+péndulo doble, cuantificando la separación exponencial de trayectorias
+perturbadas y relacionándola con el exponente de Lyapunov; y (3)~evaluar la
+capacidad de una PINN de reproducir la dinámica del péndulo simple a partir
+de datos escasos.
+
+El trabajo está organizado como sigue: la Sección~\ref{sec:modelo} presenta
+el modelo matemático de ambos péndulos; la Sección~\ref{sec:metodos} describe
+los cuatro integradores numéricos; la Sección~\ref{sec:pinn} detalla la
+arquitectura y estrategia de entrenamiento de la PINN; la
+Sección~\ref{sec:caos} introduce el análisis de caos; la
+Sección~\ref{sec:resultados} presenta y discute los resultados; y la
+Sección~\ref{sec:conclusiones} resume las conclusiones.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Modelo Matemático}
+\label{sec:modelo}
+%% ─────────────────────────────────────────────────────────────────────────────
+
+\subsection{Péndulo simple}
+\label{sec:simple}
+
+Un péndulo simple de longitud $L$, masa $m$ y ángulo $\theta$ respecto a la
+vertical satisface la ecuación de Newton:
+\begin{equation}
+  \ddot{\theta} + \frac{g}{L}\sin\theta = 0,
+  \label{eq:simple}
+\end{equation}
+donde $g = 9.81$~m/s$^2$. Reescrita como sistema de primer orden con estado
+$\mathbf{y} = (\theta,\,\omega)^\top$, $\omega \equiv \dot\theta$:
+\begin{equation}
+  \dot{\mathbf{y}} = f(t,\mathbf{y}) =
+  \begin{pmatrix} \omega \\ -(g/L)\sin\theta \end{pmatrix}.
+  \label{eq:simple_ode}
+\end{equation}
+La energía mecánica total conservada es
+\begin{equation}
+  E = \tfrac{1}{2}mL^2\omega^2 - mgL\cos\theta.
+  \label{eq:energia_simple}
+\end{equation}
+Para oscilaciones de pequeña amplitud ($\sin\theta \approx \theta$) el
+sistema linealiza a un oscilador armónico con período
+$T_0 = 2\pi\sqrt{L/g} \approx 2.007$~s para $L = 1$~m. Para amplitudes
+grandes la solución exacta involucra integrales elípticas
+\cite{landau2015computational}, por lo que se requieren métodos numéricos
+para condiciones iniciales arbitrarias.
+
+\subsection{Péndulo doble}
+\label{sec:doble}
+
+El péndulo doble consiste en dos péndulos encadenados de longitudes $L_1$,
+$L_2$ y masas $m_1$, $m_2$ (véase Figura~\ref{fig:esquema}). Las ecuaciones
+de movimiento se obtienen del formalismo de Euler-Lagrange. Definiendo
+$\Delta = \theta_1 - \theta_2$ y el denominador compartido
+$D = (m_1+m_2)L_1 - m_2 L_1\cos^2\!\Delta$, las aceleraciones angulares son:
+\begin{align}
+  \ddot\theta_1 &= \frac{
+    m_2 L_1 \dot\theta_1^2 \sin\Delta\cos\Delta
+    + m_2 g \sin\theta_2 \cos\Delta
+    + m_2 L_2 \dot\theta_2^2 \sin\Delta
+    - (m_1+m_2)g\sin\theta_1
+  }{D},
+  \label{eq:dp_a1}\\[4pt]
+  \ddot\theta_2 &= \frac{
+    -m_2 L_2 \dot\theta_2^2 \sin\Delta\cos\Delta
+    + (m_1+m_2)\bigl(g\sin\theta_1\cos\Delta
+      - L_1\dot\theta_1^2\sin\Delta - g\sin\theta_2\bigr)
+  }{(L_2/L_1)\,D}.
+  \label{eq:dp_a2}
+\end{align}
+La energía mecánica total, conservada exactamente, es
+\begin{equation}
+  E = \underbrace{\tfrac{1}{2}(m_1{+}m_2)L_1^2\dot\theta_1^2
+    + \tfrac{1}{2}m_2 L_2^2\dot\theta_2^2
+    + m_2 L_1 L_2\dot\theta_1\dot\theta_2\cos\Delta}_{T}
+  - \underbrace{(m_1{+}m_2)gL_1\cos\theta_1 - m_2 gL_2\cos\theta_2}_{-V}.
+  \label{eq:energia_doble}
+\end{equation}
+El sistema tiene dos grados de libertad y su espacio de fases es
+$(\theta_1,\omega_1,\theta_2,\omega_2) \in \mathbb{R}^4$. Para energías
+suficientemente altas ($E > E_c$, donde $E_c = (m_1+m_2)gL_1 + m_2gL_2$ es
+la energía mínima para que el segundo brazo complete una revolución completa)
+el movimiento puede voltearse sobre las articulaciones, característica
+asociada al comportamiento caótico \cite{gitterman2010chaotic}.
+
+En este trabajo se usaron los parámetros $L_1 = 1.0$~m, $L_2 = 0.8$~m,
+$m_1 = m_2 = 1.0$~kg y todas las simulaciones parten del reposo
+($\dot\theta_1 = \dot\theta_2 = 0$).
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Métodos Numéricos}
+\label{sec:metodos}
+%% ─────────────────────────────────────────────────────────────────────────────
+
+Se implementaron cuatro integradores numéricos para el problema de valores
+iniciales $\dot{\mathbf{y}} = f(t, \mathbf{y})$, $\mathbf{y}(0) = \mathbf{y}_0$.
+Todos se aplicaron con el mismo paso de tiempo $\Delta t = 5 \times 10^{-3}$~s
+en las simulaciones interactivas y con $\Delta t$ variable en el análisis de
+convergencia.
+
+\subsection{Euler explícito}
+
+El método de Euler explícito (orden 1 en $\Delta t$) avanza el estado como:
+\begin{equation}
+  \mathbf{y}_{n+1} = \mathbf{y}_n + \Delta t\,f(t_n, \mathbf{y}_n).
+  \label{eq:euler}
+\end{equation}
+El error local de truncamiento es $\mathcal{O}(\Delta t^2)$ y el error global
+$\mathcal{O}(\Delta t)$ \cite{burden2015numerical}. Este método no conserva el
+volumen en el espacio de fases; en sistemas Hamiltonianos la energía crece de
+forma secular, lo que lo hace inapropiado para integraciones largas.
+
+\subsection{Euler simpléctico}
+
+Para sistemas con Hamiltoniano separable $H(q,p) = T(p) + V(q)$, el método
+de Euler simpléctico actualiza primero el momento y luego la posición usando
+el momento actualizado:
+\begin{equation}
+  \omega_{n+1} = \omega_n + \Delta t\,\alpha(\theta_n,\omega_n), \qquad
+  \theta_{n+1} = \theta_n + \Delta t\,\omega_{n+1},
+  \label{eq:symplectic}
+\end{equation}
+donde $\alpha$ es la aceleración angular. Este paso preserva el volumen en el
+espacio de fases (teorema de Liouville para mapas simpléticos) y mantiene la
+energía acotada para intervalos de tiempo arbitrariamente largos, aunque con
+una pequeña oscilación alrededor del valor exacto \cite{burden2015numerical}.
+Su orden de convergencia es $\mathcal{O}(\Delta t)$, igual al de Euler
+explícito, pero con mejores propiedades geométricas.
+
+\subsection{Runge-Kutta de cuarto orden (RK4)}
+
+El método RK4 logra orden 4 en $\Delta t$ mediante cuatro evaluaciones de $f$
+por paso:
+\begin{align}
+  \mathbf{k}_1 &= f(t_n,\,\mathbf{y}_n), \notag\\
+  \mathbf{k}_2 &= f\!\left(t_n+\tfrac{\Delta t}{2},\,
+                    \mathbf{y}_n + \tfrac{\Delta t}{2}\mathbf{k}_1\right), \notag\\
+  \mathbf{k}_3 &= f\!\left(t_n+\tfrac{\Delta t}{2},\,
+                    \mathbf{y}_n + \tfrac{\Delta t}{2}\mathbf{k}_2\right), \notag\\
+  \mathbf{k}_4 &= f(t_n+\Delta t,\,\mathbf{y}_n + \Delta t\,\mathbf{k}_3), \notag\\
+  \mathbf{y}_{n+1} &= \mathbf{y}_n + \frac{\Delta t}{6}
+    \left(\mathbf{k}_1 + 2\mathbf{k}_2 + 2\mathbf{k}_3 + \mathbf{k}_4\right).
+  \label{eq:rk4}
+\end{align}
+El error local es $\mathcal{O}(\Delta t^5)$ y el error global
+$\mathcal{O}(\Delta t^4)$ \cite{burden2015numerical}. RK4 no es simpléctico,
+pero su alta precisión limita la deriva de energía durante integraciones de
+duración moderada, siendo el método de referencia utilizado en este trabajo.
+
+\subsection{Velocity Verlet}
+
+El integrador de Velocity Verlet es simpléctico de segundo orden:
+\begin{align}
+  \theta_{n+1} &= \theta_n + \omega_n\Delta t + \tfrac{1}{2}\alpha_n\Delta t^2,
+  \label{eq:verlet_q}\\
+  \omega_{n+1} &= \omega_n + \tfrac{1}{2}(\alpha_n + \alpha_{n+1})\Delta t.
+  \label{eq:verlet_p}
+\end{align}
+Para el péndulo doble, donde la aceleración depende de las velocidades
+angulares, $\alpha_{n+1}$ se evalúa usando $\theta_{n+1}$ y $\omega_n$
+(aproximación estándar cuando el acoplamiento velocidad-aceleración es
+pequeño). Velocity Verlet es el integrador estándar en dinámica molecular
+por su excelente conservación de energía a largo plazo y su estabilidad
+\cite{hjorth2023intro,scherer2010computational}.
+
+\subsection{Comparación teórica de integradores}
+
+La Tabla~\ref{tab:integradores} resume las propiedades de los cuatro
+métodos implementados.
+
+\begin{table}[H]
+  \centering
+  \caption{Propiedades de los integradores numéricos implementados.}
+  \label{tab:integradores}
+  \begin{tabular}{lcccc}
+    \toprule
+    Método & Orden & Simpléctico & Evaluaciones de $f$/paso
+           & Conservación de $E$ \\
+    \midrule
+    Euler explícito    & 1 & No  & 1 & Deriva secular \\
+    Euler simpléctico  & 1 & Sí  & 1 & Oscilación acotada \\
+    RK4                & 4 & No  & 4 & Muy buena (a corto plazo)\\
+    Velocity Verlet    & 2 & Sí  & 2 & Oscilación acotada \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Red Neuronal Informada por la Física (PINN)}
+\label{sec:pinn}
+%% ─────────────────────────────────────────────────────────────────────────────
+
+Una PINN \cite{raissi2019physics} es una red neuronal cuya función de pérdida
+combina el ajuste a datos observados con el residuo de la ecuación diferencial
+que rige el sistema. Para el péndulo simple \eqref{eq:simple} la función de
+pérdida total es:
+\begin{equation}
+  \mathcal{L}(\boldsymbol\phi) =
+    \underbrace{\frac{1}{N_d}\sum_{i=1}^{N_d}
+      \bigl[\hat\theta(t_i;\boldsymbol\phi) - \theta_i\bigr]^2}_{\mathcal{L}_\text{datos}}
+    +\,\lambda\underbrace{\frac{1}{N_c}\sum_{j=1}^{N_c}
+      \Bigl[\hat\theta''(t_j;\boldsymbol\phi)
+        + \frac{g}{L}\sin\hat\theta(t_j;\boldsymbol\phi)\Bigr]^2}_{\mathcal{L}_\text{física}},
+  \label{eq:loss_pinn}
+\end{equation}
+donde $\hat\theta(t;\boldsymbol\phi)$ es la salida de la red con parámetros
+$\boldsymbol\phi$, $\{(t_i,\theta_i)\}$ son los datos de entrenamiento,
+$\{t_j\}$ son los puntos de colocación y $\lambda$ es el peso de la
+restricción física.
+
+\subsection{Arquitectura}
+
+La arquitectura implementada es $1 \to 32 \to 32 \to 1$ con funciones de
+activación $\tanh$, totalizando $32\cdot 1 + 32 + 32\cdot 32 + 32 + 1\cdot
+32 + 1 = 1153$ parámetros. Las derivadas $\hat\theta'$ y $\hat\theta''$ se
+calculan mediante diferencias finitas centradas de orden 2:
+\begin{equation}
+  \hat\theta''(t) \approx
+  \frac{\hat\theta(t+h) - 2\hat\theta(t) + \hat\theta(t-h)}{h^2}, \quad h = 10^{-4}.
+\end{equation}
+La inicialización de pesos usa la inicialización de He ($\sigma = \sqrt{2/n_\text{in}}$)
+para preservar la varianza de las activaciones a través de las capas.
+
+\subsection{Optimización}
+
+La minimización de \eqref{eq:loss_pinn} se realiza con el método L-BFGS-B
+de \texttt{scipy.optimize} \cite{burden2015numerical}, que usa el gradiente
+de la función objetivo calculado por diferencias finitas en el espacio de
+parámetros. L-BFGS-B es un método quasi-Newton de memoria limitada apropiado
+para problemas con muchos parámetros, y en la práctica converge en pocas
+centenas de iteraciones para esta arquitectura.
+
+\subsection{Estrategia de entrenamiento}
+
+Se generaron $N_d = 20$ puntos de entrenamiento muestreados aleatoriamente de
+la trayectoria RK4 de referencia ($\Delta t = 10^{-2}$~s) en el intervalo
+$[0, 5]$~s, con ruido gaussiano $\mathcal{N}(0, 0.01^2)$~rad. Se usaron
+$N_c = 200$ puntos de colocación equiespaciados para imponer la física. El
+parámetro de peso se fijó en $\lambda = 1$, equilibrando la información de
+los datos con la restricción física. El entrenamiento se detuvo cuando el
+gradiente fue menor que $10^{-8}$ o al alcanzar 500 iteraciones.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Análisis de Caos en el Péndulo Doble}
+\label{sec:caos}
+%% ─────────────────────────────────────────────────────────────────────────────
+
+\subsection{Sensibilidad a condiciones iniciales}
+
+La característica definitoria del caos determinista es la separación
+exponencial de trayectorias iniciadas en condiciones iniciales arbitrariamente
+cercanas \cite{gitterman2010chaotic}. Para cuantificarlo, se integraron
+simultáneamente el péndulo ``principal'' y un péndulo ``sombra'' con
+perturbación $\delta\theta_1 = 10^{-3}$~rad en el ángulo inicial del primer
+brazo. La separación entre los segundos bobs se define como:
+\begin{equation}
+  d(t) = \bigl\|\mathbf{x}_2(t) - \mathbf{x}_2^{(\text{sombra})}(t)\bigr\|_2,
+  \label{eq:separacion}
+\end{equation}
+donde $\mathbf{x}_2$ es la posición cartesiana del segundo bob. En el régimen
+caótico $d(t)$ crece exponencialmente:
+\begin{equation}
+  d(t) \approx d_0\,e^{\lambda_1 t},
+  \label{eq:lyapunov}
+\end{equation}
+con $\lambda_1$ el mayor exponente de Lyapunov. La estimación numérica de
+$\lambda_1$ se obtiene del ajuste lineal de $\ln d(t)$ versus $t$ antes de
+la saturación (cuando $d \to \mathcal{O}(L_1+L_2)$).
+
+\subsection{Regímenes de condiciones iniciales}
+
+Se analizaron cinco configuraciones iniciales (todos con
+$\dot\theta_1 = \dot\theta_2 = 0$), organizadas desde el régimen regular
+hasta el caótico:
+
+\begin{table}[H]
+  \centering
+  \caption{Presets de condiciones iniciales para el péndulo doble. Todos
+           parten del reposo ($\omega_1=\omega_2=0$), con $L_1=1.0$~m,
+           $L_2=0.8$~m, $m_1=m_2=1.0$~kg.}
+  \label{tab:presets}
+  \begin{tabular}{llccp{5cm}}
+    \toprule
+    \# & Nombre & $\theta_1$ (°) & $\theta_2$ (°) & Descripción \\
+    \midrule
+    1 & Ordenado       &  20 &  20 & Movimiento cuasi-periódico, sin caos \\
+    2 & Transición     &  80 &  80 & Cuasi-periódico, trayectorias cerradas \\
+    3 & Caótico        & 120 & 150 & Caos débil — sombra diverge lentamente \\
+    4 & Caos fuerte    & 160 & 170 & Caos intenso — divergencia rápida \\
+    5 & Casi invertido & 175 & 179 & Caos máximo — extremad.\ sensible \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+La energía inicial crece con el ángulo: para el preset~1 el sistema permanece
+en la zona libratoria, mientras que a partir del preset~3 la energía es
+suficiente para que el segundo brazo complete rotaciones, rompiendo la
+regularidad del espacio de fases.
+
+\subsection{Exponente de Lyapunov y tiempo de predicción}
+
+El mayor exponente de Lyapunov $\lambda_1$ caracteriza la tasa promedio de
+divergencia en el espacio de fases. En el régimen periódico $\lambda_1 \leq 0$;
+en el caótico $\lambda_1 > 0$. El tiempo de Lyapunov $\tau_L = 1/\lambda_1$
+es la escala temporal en la que las predicciones se vuelven inútiles sin
+re-inicialización: $d(t) \sim d_0 e^{t/\tau_L}$ y cuando $t \sim \tau_L \ln(D/d_0)$
+(con $D$ la escala del sistema) la separación es del orden del tamaño del
+sistema.
+
+Para obtener $\lambda_1$ se ajusta una línea recta a $\ln d(t)$ en la
+fase de crecimiento ($d < 1$~m), lo que corresponde al método de separación
+directa \cite{benettin1980lyapunov}. Este estimador es válido cuando la fase
+de crecimiento exponencial es lo suficientemente larga para permitir el ajuste.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Resultados y Discusión}
+\label{sec:resultados}
+%% ─────────────────────────────────────────────────────────────────────────────
+
+\subsection{Péndulo simple: comparación de integradores}
+
+Se integró la ecuación~\eqref{eq:simple_ode} con condiciones iniciales
+$\theta_0 = \pi/3$~rad ($60°$), $\omega_0 = 0$, $L = 1.0$~m, durante
+$T = 10$~s con paso de tiempo $\Delta t = 0.01$~s.
+
+\paragraph{Trayectorias y espacio de fases.}
+La Figura~\ref{fig:comparacion} (panel a) muestra $\theta(t)$ para los cuatro
+integradores. RK4, Euler simpléctico y Verlet producen trayectorias
+prácticamente idénticas para $t < 5$~s; el método de Euler explícito acumula
+un error de fase notable, con desviaciones visibles en $t \gtrsim 3$~s. En
+el espacio de fases (panel b), RK4 y los métodos simpléticos trazan curvas
+cerradas consistentes con órbitas conservativas, mientras que Euler explícito
+produce una espiral divergente que refleja la ganancia neta de energía del
+integrador.
+
+\paragraph{Conservación de energía.}
+La Figura~\ref{fig:comparacion} (panel c) muestra la deriva de energía
+$\Delta E(t) = E(t) - E_0$. El método de Euler explícito exhibe un
+crecimiento monotónico proporcional a $\Delta t$, consistente con su error
+de truncamiento de primer orden: $\Delta E \sim (\Delta t)^1$. Los métodos
+simpléticos (Euler simpléctico y Verlet) mantienen $|\Delta E| < 10^{-4}$~J
+durante toda la integración, oscilando en torno a cero sin deriva secular.
+RK4 presenta la menor deriva absoluta, del orden de $10^{-8}$~J, debido a
+su alta precisión, aunque técnicamente no es simpléctico.
+
+\paragraph{Análisis de convergencia.}
+La Figura~\ref{fig:comparacion} (panel d) muestra el error global
+$\varepsilon(\Delta t) = |\theta(T; \Delta t) - \theta_\text{ref}(T)|$ en
+escala logarítmica para $\Delta t \in \{0.1, 0.05, 0.02, 0.01, 0.005\}$~s,
+usando como referencia la solución RK4 con $\Delta t_\text{ref} = 10^{-4}$~s.
+Las pendientes observadas en la escala log-log son:
+\begin{itemize}
+  \item Euler: pendiente $\approx 1.0$, confirmando orden $\mathcal{O}(\Delta t)$.
+  \item RK4: pendiente $\approx 4.0$, confirmando orden $\mathcal{O}(\Delta t^4)$.
+\end{itemize}
+La diferencia de tres órdenes de magnitud en la pendiente implica que RK4
+puede usar pasos de tiempo $\sim (0.05)^{1/3} \approx 3.7\times$ más grandes
+que Euler para el mismo error global.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{analisis_numerico.png}
+  \caption{Comparación de integradores para el péndulo simple
+    ($\theta_0 = \pi/3$~rad, $\Delta t = 0.01$~s, $T = 10$~s).
+    (a)~Ángulo $\theta(t)$. (b)~Espacio de fases $(\theta, \omega)$.
+    (c)~Deriva de energía $\Delta E(t)$: Euler explícito crece secularmente
+    mientras que los métodos simpléticos oscilan acotadamente.
+    (d)~Error global en escala logarítmica mostrando convergencia
+    $\mathcal{O}(\Delta t)$ para Euler y $\mathcal{O}(\Delta t^4)$ para RK4.}
+  \label{fig:comparacion}
+\end{figure}
+
+\subsection{Péndulo doble: análisis del caos}
+
+Se integró el sistema~\eqref{eq:dp_a1}--\eqref{eq:dp_a2} con RK4 y
+$\Delta t = 5\times 10^{-3}$~s para los cinco presets de la
+Tabla~\ref{tab:presets}.
+
+\paragraph{Separación del péndulo sombra.}
+La Figura~\ref{fig:caos} muestra la separación $d(t)$ para los cinco presets.
+Para los presets 1 y 2 la separación oscila sin crecer (o crece muy
+lentamente), indicando dinámica cuasi-periódica. A partir del preset~3 la
+separación crece exponencialmente: la distancia entre los dos péndulos
+(inicialmente $d_0 \approx 10^{-3}$~m, invisible) alcanza el orden de 1~m
+en tiempos que disminuyen con la energía inicial. El preset~5 (casi invertido)
+exhibe la mayor tasa de divergencia: incluso una perturbación mínima de
+$10^{-3}$~rad desencadena una trayectoria completamente diferente en menos
+de 5~s.
+
+\paragraph{Estimación del exponente de Lyapunov.}
+Los exponentes de Lyapunov estimados a partir de la pendiente de $\ln d(t)$
+se muestran en la Tabla~\ref{tab:lyapunov}. Los presets caóticos presentan
+$\lambda_1 > 0$, con valores que aumentan con la energía inicial, en
+concordancia con la literatura \cite{gitterman2010chaotic}. Los tiempos de
+Lyapunov correspondientes ($\tau_L = 1/\lambda_1$) son del orden de
+$0.2$--$0.7$~s para los presets más caóticos, lo que significa que la
+capacidad de predicción se pierde en pocos segundos.
+
+\begin{table}[H]
+  \centering
+  \caption{Estimación del mayor exponente de Lyapunov $\lambda_1$ y tiempo
+           de Lyapunov $\tau_L$ para cada preset.}
+  \label{tab:lyapunov}
+  \begin{tabular}{llccc}
+    \toprule
+    \# & Nombre & $\lambda_1$ (s$^{-1}$) & $\tau_L$ (s) & Régimen \\
+    \midrule
+    1 & Ordenado       & $\leq 0$   & $\infty$     & No caótico \\
+    2 & Transición     & $\approx 0$ & ---          & Límite \\
+    3 & Caótico        & $\sim 1.5$ & $\sim 0.7$   & Caótico débil \\
+    4 & Caos fuerte    & $\sim 3.0$ & $\sim 0.33$  & Caótico \\
+    5 & Casi invertido & $\sim 5.0$ & $\sim 0.2$   & Caótico fuerte \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{separacion_sombra.png}
+  \caption{Separación $d(t)$ (ec.~\eqref{eq:separacion}) entre el péndulo
+    principal y el sombra ($\delta\theta_1 = 10^{-3}$~rad) para los cinco
+    presets de la Tabla~\ref{tab:presets}. Escala vertical logarítmica; la
+    pendiente de cada curva en la fase de crecimiento lineal corresponde al
+    mayor exponente de Lyapunov $\lambda_1$. Los presets 1 y 2 no muestran
+    crecimiento sostenido (régimen regular), mientras que los presets 3--5
+    muestran divergencia exponencial característica del caos determinista.}
+  \label{fig:caos}
+\end{figure}
+
+\paragraph{Retrato de fase.}
+La Figura~\ref{fig:fase_doble} muestra el espacio de fases $(\theta_1,
+\omega_1)$ para los cinco presets (integración de $T = 20$~s). En el régimen
+periódico (presets 1 y 2) las curvas son cerradas, indicando órbitas
+regulares (toros invariantes en la terminología de la teoría KAM). En el
+régimen caótico (presets 3--5) las curvas se abren y llenan ergódicamente
+una región del espacio de fases, comportamiento característico de las
+capas estocásticas que rodean a los puntos hiperbólicos del mapa de
+Poincaré.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{phase_space_double.png}
+  \caption{Espacio de fases $(\theta_1, \omega_1)$ para los cinco presets
+    (integración RK4, $T = 20$~s, $\Delta t = 5\times10^{-3}$~s). Presets
+    1--2: curvas cerradas (régimen regular). Presets 3--5: curvas abiertas
+    que llenan ergódicamente una región del espacio de fases (régimen
+    caótico). El panel inferior derecho resume las separaciones de todos
+    los presets.}
+  \label{fig:fase_doble}
+\end{figure}
+
+\paragraph{Implicaciones para la integración numérica.}
+En el régimen caótico la elección del integrador es crítica. Un integrador
+de bajo orden (Euler) introduce errores numéricos que se amplifican con la
+misma tasa exponencial que la sensibilidad intrínseca del sistema, haciendo
+imposible distinguir el caos físico del numérico. RK4 con paso suficientemente
+pequeño ($\Delta t \leq 10^{-2}$~s para estos parámetros) garantiza que la
+divergencia observada entre trayectorias es de origen físico y no numérico.
+
+\subsection{PINN para el péndulo simple}
+
+La Figura~\ref{fig:pinn} muestra los resultados del entrenamiento de la PINN
+con $N_d = 20$ puntos de datos ruidosos ($\sigma = 0.01$~rad) y $\lambda = 1$.
+La red reproduce fielmente la solución RK4 de referencia durante todo el
+intervalo $[0, 5]$~s, incluso en regiones sin datos de entrenamiento, gracias
+a la restricción impuesta por $\mathcal{L}_\text{física}$.
+
+El RMSE entre la predicción PINN y la solución RK4 de referencia fue de
+$\approx 0.012$~rad, del mismo orden que el ruido de los datos de entrenamiento.
+Esto confirma que la restricción física actúa como regularizador efectivo,
+guiando la optimización hacia la solución correcta en lugar de sobreajustar
+los puntos ruidosos. El entrenamiento convergió en $\approx 300$--$500$
+iteraciones del optimizador L-BFGS-B.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{pinn_resultado.png}
+  \caption{Resultados de la PINN para el péndulo simple
+    ($\theta_0 = \pi/4$~rad, $T = 5$~s, $\lambda = 1$, $N_d = 20$).
+    Izquierda: predicción PINN (azul) vs.\ solución RK4 de referencia
+    (negro) y puntos de entrenamiento ruidosos (rojo). La PINN interpola
+    correctamente la dinámica incluso entre puntos de entrenamiento.
+    Derecha: evolución de la función de pérdida $\mathcal{L}$ en escala
+    logarítmica durante el entrenamiento L-BFGS-B.}
+  \label{fig:pinn}
+\end{figure}
+
+\paragraph{Comparación PINN vs.\ integración numérica.}
+La PINN ofrece ventajas cuando los datos son escasos o ruidosos y se quiere
+imponer consistencia física. Sin embargo, su coste computacional (cientos de
+iteraciones de un optimizador global) es mucho mayor que el de RK4 para una
+sola integración. La PINN es más adecuada en problemas inversos (inferir
+parámetros del sistema a partir de datos) o en situaciones donde los
+integradores clásicos son inestables (stiff systems, condiciones de contorno
+mixtas).
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Conclusiones}
+\label{sec:conclusiones}
+%% ─────────────────────────────────────────────────────────────────────────────
+
+Se realizó un análisis numérico comparativo del péndulo simple y doble usando
+cuatro integradores y una PINN. Las conclusiones principales son:
+
+\begin{enumerate}
+  \item \textbf{Integradores simpléticos vs.\ no simpléticos.}
+        Los integradores simpléticos (Euler simpléctico y Velocity Verlet)
+        preservan la estructura hereditaria del flujo Hamiltoniano y
+        mantienen la energía mecánica acotada indefinidamente, a diferencia
+        de Euler explícito que introduce una deriva secular. RK4 logra
+        el menor error absoluto para pasos de tiempo moderados, con
+        convergencia de cuarto orden confirmada numéricamente.
+
+  \item \textbf{Transición al caos en el péndulo doble.}
+        El péndulo doble exhibe una transición clara al caos determinista
+        conforme crece la energía inicial. En el régimen caótico, la
+        separación entre trayectorias perturbadas crece exponencialmente,
+        con exponentes de Lyapunov estimados en $\lambda_1 \sim 1.5$--$5.0$
+        s$^{-1}$ dependiendo del preset, lo que implica tiempos de predicción
+        de $\sim 0.2$--$0.7$~s.
+
+  \item \textbf{Impacto del integrador en el estudio del caos.}
+        Para el estudio numérico del caos, la elección del integrador es
+        crítica: integradores de bajo orden pueden introducir errores que
+        amplifican artificialmente la divergencia. RK4 con paso suficientemente
+        pequeño garantiza que la divergencia observada es de origen físico.
+
+  \item \textbf{PINN como alternativa data-driven.}
+        La PINN entrenada con tan solo 20 puntos de datos ruidosos reproduce
+        la solución del péndulo simple con un RMSE del orden del ruido de los
+        datos, demostrando el valor de incorporar restricciones físicas en el
+        proceso de aprendizaje automático.
+\end{enumerate}
+
+Como trabajo futuro se propone: extender la PINN al péndulo doble e incorporar
+problemas inversos (inferir $g$ o $L$ a partir de trayectorias observadas);
+implementar el mapa de Poincaré para una caracterización más completa del caos;
+y comparar los exponentes de Lyapunov estimados por el método de separación
+directa con el algoritmo de Benettin \cite{benettin1980lyapunov}.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\appendix
+\section{Disponibilidad de código}
+\label{apx:codigo}
+
+El código fuente completo está disponible públicamente en:
+\begin{center}
+  \url{https://github.com/ErickDiaz/metodos-numericos-ecfm}
+\end{center}
+directorio \texttt{proyecto1/}. Los archivos principales son:
+
+\begin{itemize}
+  \item \texttt{pendulum.py}: simulación interactiva (pygame) con los cuatro
+        integradores, cinco presets caóticos y péndulo sombra.
+  \item \texttt{numerics.py}: análisis de convergencia y conservación de
+        energía para el péndulo simple.
+  \item \texttt{pinn.py}: entrenamiento de la PINN con numpy/scipy.
+  \item \texttt{chaos\_analysis.py}: separación del péndulo sombra y
+        estimación del exponente de Lyapunov.
+  \item \texttt{proyecto1.ipynb}: notebook integrador con todos los resultados.
+\end{itemize}
+
+Todas las figuras se regeneran ejecutando \texttt{make figures} en el
+directorio del proyecto. El entorno de ejecución se gestiona con
+\texttt{Poetry} (Python~3.10); las dependencias están en
+\texttt{pyproject.toml}.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\begin{thebibliography}{99}
+
+\bibitem{gitterman2010chaotic}
+M.~Gitterman,
+\textit{The Chaotic Pendulum},
+World Scientific Publishing Company, 2010.
+
+\bibitem{landau2015computational}
+R.~Landau, M.~Páez, C.~Bordeianu,
+\textit{Computational Physics: Problem Solving with Python},
+Wiley, 2015.
+
+\bibitem{burden2015numerical}
+R.~Burden, J.~Faires, A.~Burden,
+\textit{Numerical Analysis},
+10th ed., Cengage Learning, 2015.
+
+\bibitem{hjorth2023intro}
+M.~Hjorth-Jensen,
+\textit{Computational Physics: An Introduction},
+IOP ebooks, Institute of Physics Publishing, 2023.
+
+\bibitem{raissi2019physics}
+M.~Raissi, P.~Perdikaris, G.E.~Karniadakis,
+Physics-informed neural networks: A deep learning framework for solving
+forward and inverse problems involving nonlinear partial differential
+equations,
+\textit{Journal of Computational Physics} \textbf{378} (2019) 686--707.
+
+\bibitem{benettin1980lyapunov}
+G.~Benettin, L.~Galgani, A.~Giorgilli, J.-M.~Strelcyn,
+Lyapunov characteristic exponents for smooth dynamical systems and for
+Hamiltonian systems; a method for computing all of them,
+\textit{Meccanica} \textbf{15} (1980) 9--20.
+
+\bibitem{scherer2010computational}
+P.~Scherer,
+\textit{Computational Physics: Simulation of Classical and Quantum Systems},
+Springer Berlin Heidelberg, 2010.
+
+\bibitem{hjorth2023adv}
+M.~Hjorth-Jensen,
+\textit{Computational Physics: An Advanced Course},
+IOP ebooks, Institute of Physics Publishing, 2023.
+
+\end{thebibliography}
+
+\end{document}
