@@ -353,21 +353,37 @@ para preservar la varianza de las activaciones a través de las capas.
 \subsection{Optimización}
 
 La minimización de \eqref{eq:loss_pinn} se realiza con el método L-BFGS-B
-de \texttt{scipy.optimize} \cite{burden2015numerical}, que usa el gradiente
-de la función objetivo calculado por diferencias finitas en el espacio de
-parámetros. L-BFGS-B es un método quasi-Newton de memoria limitada apropiado
-para problemas con muchos parámetros, y en la práctica converge en pocas
-centenas de iteraciones para esta arquitectura.
+de \texttt{scipy.optimize} \cite{burden2015numerical}. El gradiente de la
+función objetivo respecto a los parámetros $\boldsymbol\phi$ se calcula por
+\textbf{backpropagación analítica} (regla de la cadena exacta en punto
+flotante), lo que requiere exactamente 4 pasadas hacia adelante por
+iteración ---sin importar el número de parámetros--- en contraste con los
+$2n_\phi$ pasadas necesarias con diferencias finitas. Las derivadas
+temporales $\hat\theta''$ se obtienen mediante diferencias centradas en $t$
+(ec.~\eqref{eq:loss_pinn}).
 
 \subsection{Estrategia de entrenamiento}
 
-Se generaron $N_d = 20$ puntos de entrenamiento muestreados aleatoriamente de
-la trayectoria RK4 de referencia ($\Delta t = 10^{-2}$~s) en el intervalo
-$[0, 5]$~s, con ruido gaussiano $\mathcal{N}(0, 0.01^2)$~rad. Se usaron
-$N_c = 200$ puntos de colocación equiespaciados para imponer la física. El
-parámetro de peso se fijó en $\lambda = 1$, equilibrando la información de
-los datos con la restricción física. El entrenamiento se detuvo cuando el
-gradiente fue menor que $10^{-8}$ o al alcanzar 500 iteraciones.
+Se generaron $N_d = 20$ puntos de entrenamiento: la condición inicial
+$\theta(0) = \theta_0$ (sin ruido) más 19 puntos muestreados aleatoriamente
+de la trayectoria RK4 de referencia ($\Delta t = 10^{-2}$~s) en $(0, 5]$~s,
+con ruido gaussiano $\mathcal{N}(0, 0.01^2)$~rad. Se usaron $N_c = 200$
+puntos de colocación equiespaciados. El entrenamiento se realizó en
+\textbf{dos fases} para evitar la convergencia prematura a la solución
+trivial $\hat\theta(t) \equiv 0$ (que satisface la ODE pero ignora los datos):
+
+\begin{enumerate}
+  \item \textbf{Fase 1} (1000 iteraciones, $\lambda=0$): se minimizan
+        únicamente los datos. La red aprende una interpolación razonable
+        que respeta la condición inicial.
+  \item \textbf{Fase 2} (1000 iteraciones, $\lambda=1$): partiendo de esa
+        inicialización, se agrega la restricción física para refinar la
+        solución hacia la ODE.
+\end{enumerate}
+
+El optimizador L-BFGS-B alcanzó el límite de iteraciones en ambas fases
+(no el criterio de convergencia), con pérdidas finales $\mathcal{L}_1 =
+2.4\times10^{-5}$ y $\mathcal{L}_2 = 1.1\times10^{-3}$ respectivamente.
 
 %% ─────────────────────────────────────────────────────────────────────────────
 \section{Análisis de Caos en el Péndulo Doble}
@@ -595,11 +611,11 @@ intervalo $[0, 5]$~s, incluso en regiones sin datos de entrenamiento, gracias
 a la restricción impuesta por $\mathcal{L}_\text{física}$.
 
 El RMSE entre la predicción PINN y la solución RK4 de referencia fue de
-$\approx 0.012$~rad, del mismo orden que el ruido de los datos de entrenamiento.
-Esto confirma que la restricción física actúa como regularizador efectivo,
-guiando la optimización hacia la solución correcta en lugar de sobreajustar
-los puntos ruidosos. El entrenamiento convergió en $\approx 300$--$500$
-iteraciones del optimizador L-BFGS-B.
+$\approx 0.006$~rad, inferior al ruido de los datos ($\sigma = 0.01$~rad),
+lo que confirma que la combinación de backpropagación analítica, entrenamiento
+en dos fases y anclaje de la condición inicial permite una convergencia
+robusta. La restricción física actúa como regularizador efectivo: guía la
+optimización hacia la solución correcta en regiones sin datos de entrenamiento.
 
 \begin{figure}[H]
   \centering

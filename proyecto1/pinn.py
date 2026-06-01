@@ -5,27 +5,17 @@ La red aprende θ(t) minimizando:
   L = L_datos  +  λ · L_física
 donde L_física penaliza la violación de la ODE: θ'' + (g/L) sin θ = 0.
 
-Dependencias: numpy, scipy (minimización L-BFGS-B manual con autograd).
-Se implementa con numpy puro + diferenciación automática por diferencias
-finitas para no requerir PyTorch/JAX.
+Gradiente calculado por backpropagación analítica — exacto en punto flotante
+y O(4 forward passes) por evaluación, sin importar el número de parámetros.
+Las derivadas temporales (θ'') se aproximan con diferencias centradas en t.
 """
 
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.optimize import minimize
 
-G  = 9.81
-L  = 1.0
-
-
-# ── Red neuronal pequeña (numpy puro) ────────────────────────────────────────
-
-def sigmoid(x):
-    return np.where(x >= 0, 1 / (1 + np.exp(-x)), np.exp(x) / (1 + np.exp(x)))
-
-
-def tanh(x):
-    return np.tanh(x)
+G = 9.81
+L = 1.0
 
 
 class PINN:
@@ -33,16 +23,17 @@ class PINN:
     Arquitectura: 1 → 32 → 32 → 1  con activación tanh.
     Parámetros empaquetados en un vector 1-D para scipy.optimize.
     """
+
     def __init__(self, hidden=32):
         self.hidden = hidden
         self.shapes = [
-            (hidden, 1), (hidden,),    # W1, b1
-            (hidden, hidden), (hidden,), # W2, b2
-            (1, hidden), (1,),         # W3, b3
+            (hidden, 1),      (hidden,),       # W1, b1
+            (hidden, hidden), (hidden,),        # W2, b2
+            (1, hidden),      (1,),             # W3, b3
         ]
         rng = np.random.default_rng(42)
         self._params = np.concatenate([
-            (rng.standard_normal(s) * np.sqrt(2 / (s[-1] if len(s)==2 else 1))).ravel()
+            (rng.standard_normal(s) * np.sqrt(2.0 / max(s))).ravel()
             for s in self.shapes
         ])
 
@@ -52,78 +43,127 @@ class PINN:
         idx, layers = 0, []
         for s in self.shapes:
             n = int(np.prod(s))
-            layers.append(p[idx:idx+n].reshape(s))
+            layers.append(p[idx:idx + n].reshape(s))
             idx += n
         return layers
 
-    # ── forward pass ─────────────────────────────────────────────────────
+    # ── forward pass con caché para backprop ─────────────────────────────
+
+    def _forward(self, t, p):
+        """Devuelve (salida, caché) donde caché = (t_in, a1, a2)."""
+        W1, b1, W2, b2, W3, b3 = self._unpack(p)
+        t_in = t.reshape(1, -1)                         # (1, N)
+        a1   = np.tanh(W1 @ t_in + b1[:, None])         # (h, N)
+        a2   = np.tanh(W2 @ a1   + b2[:, None])         # (h, N)
+        out  = (W3 @ a2 + b3[:, None]).ravel()           # (N,)
+        return out, (t_in, a1, a2)
 
     def forward(self, t, p=None):
         if p is None:
             p = self._params
+        out, _ = self._forward(t, p)
+        return out
+
+    # ── backpropagación analítica ─────────────────────────────────────────
+
+    def _backward(self, grad_out, cache, p):
+        """
+        Dado ∂L/∂out (shape N), devuelve ∂L/∂p (shape n_params).
+        O(4·N·hidden²) — independiente de n_params.
+        """
         W1, b1, W2, b2, W3, b3 = self._unpack(p)
-        x = tanh(W1 @ t.reshape(1, -1) + b1[:, None])   # (hidden, N)
-        x = tanh(W2 @ x + b2[:, None])
-        x = W3 @ x + b3[:, None]                          # (1, N)
-        return x.ravel()
+        t_in, a1, a2 = cache
 
-    # ── derivadas numéricas (diferencias centradas) ───────────────────────
+        d = grad_out.reshape(1, -1)          # (1, N)
 
-    def _deriv(self, t, p, order=1, h=1e-4):
-        if order == 1:
-            return (self.forward(t + h, p) - self.forward(t - h, p)) / (2 * h)
-        # segunda derivada
-        return (self.forward(t + h, p) - 2*self.forward(t, p) + self.forward(t - h, p)) / h**2
+        dW3 = d @ a2.T                       # (1, h)
+        db3 = d.sum(axis=1)                  # (1,)
 
-    # ── pérdida ───────────────────────────────────────────────────────────
+        d = (W3.T @ d) * (1.0 - a2**2)      # (h, N)  — tanh'(z) = 1 - tanh²(z)
+        dW2 = d @ a1.T                       # (h, h)
+        db2 = d.sum(axis=1)                  # (h,)
 
-    def loss(self, p, t_data, theta_data, t_phys, lam=1.0):
-        # pérdida de datos
-        pred_data = self.forward(t_data, p)
-        l_data    = np.mean((pred_data - theta_data)**2)
+        d = (W2.T @ d) * (1.0 - a1**2)      # (h, N)
+        dW1 = d @ t_in.T                     # (h, 1)
+        db1 = d.sum(axis=1)                  # (h,)
 
-        # pérdida física: θ'' + (g/L) sin θ = 0
-        theta_phys  = self.forward(t_phys, p)
-        theta_pp    = self._deriv(t_phys, p, order=2)
-        residual    = theta_pp + (G / L) * np.sin(theta_phys)
-        l_phys      = np.mean(residual**2)
+        return np.concatenate([dW1.ravel(), db1,
+                                dW2.ravel(), db2,
+                                dW3.ravel(), db3])
 
-        return l_data + lam * l_phys
+    # ── pérdida + gradiente analítico ─────────────────────────────────────
 
-    # ── gradiente por diferencias finitas (param) ─────────────────────────
+    def loss_and_grad(self, p, t_data, theta_data, t_phys, lam=1.0, h=1e-4):
+        N_d = len(t_data)
+        N_c = len(t_phys)
 
-    def grad_loss(self, p, t_data, theta_data, t_phys, lam=1.0, eps=1e-5):
-        g  = np.zeros_like(p)
-        L0 = self.loss(p, t_data, theta_data, t_phys, lam)
-        for i in range(len(p)):
-            p[i] += eps
-            g[i]  = (self.loss(p, t_data, theta_data, t_phys, lam) - L0) / eps
-            p[i] -= eps
-        return g
+        # ── pérdida de datos ──────────────────────────────────────────────
+        pred, cache_d = self._forward(t_data, p)
+        err    = pred - theta_data
+        l_data = np.mean(err**2)
+        g_data = self._backward((2.0 / N_d) * err, cache_d, p)
 
-    # ── entrenamiento ─────────────────────────────────────────────────────
+        # ── pérdida física: residuo = θ''(t) + (g/L)·sin θ(t) ───────────
+        th_0, c_0 = self._forward(t_phys,     p)
+        th_p, c_p = self._forward(t_phys + h, p)
+        th_m, c_m = self._forward(t_phys - h, p)
+
+        th_pp    = (th_p - 2.0*th_0 + th_m) / h**2
+        residual = th_pp + (G / L) * np.sin(th_0)
+        l_phys   = np.mean(residual**2)
+
+        # ∂L_phys/∂residual_j = 2/N · residual_j
+        dr = (2.0 / N_c) * residual
+
+        # gradiente a través de la segunda derivada numérica
+        coeff   = dr / h**2
+        g_phys  = (self._backward( coeff,      c_p, p)
+                 + self._backward(-2.0 * coeff, c_0, p)
+                 + self._backward( coeff,      c_m, p))
+
+        # gradiente a través del término (g/L)·sin θ(t)
+        g_phys += self._backward(dr * (G / L) * np.cos(th_0), c_0, p)
+
+        return l_data + lam * l_phys, g_data + lam * g_phys
+
+    # ── entrenamiento en dos fases ────────────────────────────────────────
 
     def train(self, t_data, theta_data, t_phys, lam=1.0, maxiter=500):
+        """
+        Fase 1 (mitad de iteraciones): ajuste solo de datos (λ=0).
+          → evita que la física domine desde una inicialización aleatoria.
+        Fase 2 (resto): pérdida completa con restricción física (λ=lam).
+        """
         history = []
+        p0 = self._params.copy()
+        opts = {"ftol": 1e-14, "gtol": 1e-8}
 
-        def obj_and_grad(p):
-            v = self.loss(p, t_data, theta_data, t_phys, lam)
-            g = self.grad_loss(p, t_data, theta_data, t_phys, lam)
-            history.append(v)
+        # Fase 1 — solo datos
+        n1 = maxiter // 2
+        def _obj_data(p):
+            v, g = self.loss_and_grad(p, t_data, theta_data, t_phys, lam=0.0)
+            history.append(float(v))
             return v, g
 
-        res = minimize(
-            obj_and_grad,
-            self._params.copy(),
-            method="L-BFGS-B",
-            jac=True,
-            options={"maxiter": maxiter, "ftol": 1e-12, "gtol": 1e-8},
-        )
-        self._params = res.x
+        res1 = minimize(_obj_data, p0, method="L-BFGS-B", jac=True,
+                        options={**opts, "maxiter": n1})
+        print(f"  Fase 1 terminada — loss={res1.fun:.6f}  msg: {res1.message}")
+
+        # Fase 2 — pérdida completa
+        def _obj_full(p):
+            v, g = self.loss_and_grad(p, t_data, theta_data, t_phys, lam=lam)
+            history.append(float(v))
+            return v, g
+
+        res2 = minimize(_obj_full, res1.x, method="L-BFGS-B", jac=True,
+                        options={**opts, "maxiter": maxiter - n1})
+        print(f"  Fase 2 terminada — loss={res2.fun:.6f}  msg: {res2.message}")
+
+        self._params = res2.x
         return history
 
 
-# ── Generador de datos de entrenamiento (RK4 como "verdad") ──────────────────
+# ── Generador de referencia (RK4) ─────────────────────────────────────────────
 
 def rk4_reference(theta0, omega0, T, dt):
     def f(t, y):
@@ -145,43 +185,43 @@ def rk4_reference(theta0, omega0, T, dt):
 
 # ── Demo ──────────────────────────────────────────────────────────────────────
 
-def run_demo(theta0=np.pi/4, T=5.0, n_data=20, lam=1.0, maxiter=300):
+def run_demo(theta0=np.pi/4, T=5.0, n_data=20, lam=1.0, maxiter=2000):
     print("Generando solución de referencia (RK4)...")
     ts_ref, theta_ref = rk4_reference(theta0, 0.0, T, dt=0.01)
 
-    # muestras de entrenamiento (escasas, con ruido pequeño)
     rng = np.random.default_rng(7)
-    idx = rng.choice(len(ts_ref), n_data, replace=False)
-    idx.sort()
+    # t=0 siempre incluido — ancla la condición inicial
+    interior = rng.choice(len(ts_ref) - 1, n_data - 1, replace=False) + 1
+    idx = np.sort(np.concatenate([[0], interior]))
     t_data     = ts_ref[idx]
     theta_data = theta_ref[idx] + rng.normal(0, 0.01, n_data)
+    theta_data[0] = theta_ref[0]   # condición inicial sin ruido
 
-    # puntos de colocación para la física
     t_phys = np.linspace(0, T, 200)
 
-    print(f"Entrenando PINN  (λ={lam}, iteraciones≤{maxiter})...")
+    print(f"Entrenando PINN  (λ={lam}, iteraciones≤{maxiter}, backprop analítico)...")
     net = PINN(hidden=32)
     history = net.train(t_data, theta_data, t_phys, lam=lam, maxiter=maxiter)
 
-    t_eval  = np.linspace(0, T, 300)
-    pred    = net.forward(t_eval)
-
-    # ── interpola ref en t_eval ──
+    t_eval       = np.linspace(0, T, 300)
+    pred         = net.forward(t_eval)
     theta_interp = np.interp(t_eval, ts_ref, theta_ref)
 
     fig, axes = plt.subplots(1, 2, figsize=(12, 5))
-    fig.suptitle("PINN — Péndulo Simple", fontsize=13)
+    fig.suptitle("PINN — Péndulo Simple (backprop analítico)", fontsize=13)
 
     ax = axes[0]
-    ax.plot(ts_ref, theta_ref, "k-", lw=1.5, label="RK4 (ref)")
-    ax.plot(t_eval, pred,      "b-", lw=1.5, label="PINN")
-    ax.scatter(t_data, theta_data, color="red", s=25, zorder=5, label="Datos (ruidosos)")
+    ax.plot(ts_ref, theta_ref, "k-",  lw=1.5, label="RK4 (ref)")
+    ax.plot(t_eval, pred,      "b-",  lw=1.5, label="PINN")
+    ax.scatter(t_data, theta_data, color="red", s=25, zorder=5,
+               label="Datos (ruidosos)")
     ax.set(xlabel="t (s)", ylabel="θ (rad)", title="Predicción PINN vs RK4")
     ax.legend()
 
     ax = axes[1]
     ax.semilogy(history, "m-", lw=1)
-    ax.set(xlabel="Iteración", ylabel="Pérdida (log)", title="Curva de entrenamiento")
+    ax.set(xlabel="Iteración", ylabel="Pérdida (log)",
+           title="Curva de entrenamiento")
 
     plt.tight_layout()
     plt.savefig("pinn_resultado.png", dpi=150)
