@@ -31,11 +31,16 @@ class PINN:
             (hidden, hidden), (hidden,),        # W2, b2
             (1, hidden),      (1,),             # W3, b3
         ]
+        # fan_in de cada capa (None para los biases, inicializados en cero)
+        fan_ins = [1, None, hidden, None, hidden, None]
         rng = np.random.default_rng(42)
-        self._params = np.concatenate([
-            (rng.standard_normal(s) * np.sqrt(2.0 / max(s))).ravel()
-            for s in self.shapes
-        ])
+        parts = []
+        for s, fan_in in zip(self.shapes, fan_ins):
+            if fan_in is None:
+                parts.append(np.zeros(s).ravel())
+            else:
+                parts.append((rng.standard_normal(s) * np.sqrt(2.0 / fan_in)).ravel())
+        self._params = np.concatenate(parts)
 
     # ── empaquetado / desempaquetado ──────────────────────────────────────
 
@@ -185,7 +190,7 @@ def rk4_reference(theta0, omega0, T, dt):
 
 # ── Demo ──────────────────────────────────────────────────────────────────────
 
-def run_demo(theta0=np.pi/4, T=5.0, n_data=20, lam=1.0, maxiter=2000):
+def run_demo(theta0=np.pi/4, T=5.0, n_data=20, lam=1.0, maxiter=6000):
     print("Generando solución de referencia (RK4)...")
     ts_ref, theta_ref = rk4_reference(theta0, 0.0, T, dt=0.01)
 

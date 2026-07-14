@@ -10,7 +10,7 @@ PYTHON  = poetry run python
 all: figures pdf
 
 ## Genera todas las figuras necesarias
-figures: analisis_numerico.png pinn_resultado.png separacion_sombra.png
+figures: analisis_numerico.png pinn_resultado.png separacion_sombra.png phase_space_double.png
 
 analisis_numerico.png: numerics.py
 	$(PYTHON) numerics.py

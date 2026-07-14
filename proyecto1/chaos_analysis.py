@@ -31,15 +31,15 @@ def dp_accel(t, q, v, L1=1.0, L2=0.8, m1=1.0, m2=1.0):
     cd, sd = np.cos(d), np.sin(d)
     denom = (m1 + m2) * L1 - m2 * L1 * cd**2
 
-    a1 = (m2 * L1 * w1**2 * sd * cd
+    a1 = (-m2 * L1 * w1**2 * sd * cd
           + m2 * G * np.sin(t2) * cd
-          + m2 * L2 * w2**2 * sd
+          - m2 * L2 * w2**2 * sd
           - (m1 + m2) * G * np.sin(t1)) / denom
 
-    a2 = (-m2 * L2 * w2**2 * sd * cd
-          + (m1 + m2) * (G * np.sin(t1) * cd
-                         - L1 * w1**2 * sd
-                         - G * np.sin(t2))) / ((L2 / L1) * denom)
+    a2 = (m2 * L2 * w2**2 * sd * cd
+          + (m1 + m2) * G * np.sin(t1) * cd
+          + (m1 + m2) * L1 * w1**2 * sd
+          - (m1 + m2) * G * np.sin(t2)) / ((L2 / L1) * denom)
     return np.array([a1, a2])
 
 
@@ -103,10 +103,20 @@ def simulate_shadow(preset, T=15.0, dt=0.005):
 # ── Estimación de λ₁ (regresión lineal en escala log) ────────────────────────
 
 def lyapunov_estimate(t_arr, sep):
-    pos_mask = sep > 0
-    # fase de crecimiento: hasta que la separación satura (~1 m)
-    sat_mask = sep < 1.0
-    mask = pos_mask & sat_mask
+    """
+    Ajusta ln d(t) vs. t solo en la fase de crecimiento INICIAL, contigua,
+    hasta que d cruza por primera vez la escala del sistema (~1 m). Usar una
+    máscara global `d < 1` (en vez de restringir al primer cruce) incluiría
+    también recaídas tardías, una vez saturada la separación caótica, que
+    dependen de cuánto tiempo total se integre y contaminan la pendiente
+    ajustada con puntos que ya no reflejan crecimiento exponencial.
+    """
+    above = np.flatnonzero(sep >= 1.0)
+    idx_sat = above[0] if above.size > 0 else len(sep)
+
+    mask = np.zeros(len(sep), dtype=bool)
+    mask[:idx_sat] = True
+    mask &= sep > 0
     if mask.sum() < 10:
         return None
     lnsep = np.log(sep[mask])

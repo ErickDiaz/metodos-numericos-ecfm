@@ -41,6 +41,7 @@
 \bibliographystyle{unsrtnat}
 
 %% Hipervínculos
+\usepackage{xcolor}
 \usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,
             urlcolor=blue!60!black]{hyperref}
 
@@ -80,10 +81,12 @@ Lyapunov. Adicionalmente, se entrena una Red Neuronal Informada por la Física
 (\textit{Physics-Informed Neural Network}, PINN) para el péndulo simple, cuya
 función de pérdida incorpora el residuo de la ecuación diferencial ordinaria
 como regularizador. Los resultados muestran que los integradores simpléticos
-preservan la estructura hereditaria del Hamiltoniano, que el caos en el
+preservan la estructura simpléctica del Hamiltoniano, que el caos en el
 péndulo doble se manifiesta mediante la divergencia exponencial de trayectorias
-cercanas ($\lambda_1 \sim 1.5$--$5.0$~s$^{-1}$), y que la PINN reproduce
-fielmente la solución con tan solo 20 puntos de entrenamiento ruidosos.
+cercanas ($\lambda_1 \sim 0.3$--$1.7$~s$^{-1}$, sin una tendencia monótona con
+la energía inicial), y que la PINN reproduce la solución con precisión
+comparable al ruido de los datos, usando tan solo 20 puntos de entrenamiento
+ruidosos.
 
 \medskip
 \noindent\textbf{Palabras clave:} péndulo doble, caos determinista,
@@ -99,13 +102,13 @@ Runge-Kutta, integración simpléctica, PINN, exponente de Lyapunov.
 %% ─────────────────────────────────────────────────────────────────────────────
 
 El péndulo es uno de los sistemas dinámicos más estudiados en la física
-clásica. Su versión simple constituye el arquetipo de los sistemas con un
-grado de libertad, integrables y con conservación de energía
-\cite{gitterman2010chaotic}. El péndulo doble, en cambio, es un sistema
-Hamiltoniano de dos grados de libertad que exhibe caos determinista cuando
-la energía total supera un umbral crítico, convirtiéndolo en un banco de
-pruebas canónico para el estudio de sensibilidad a condiciones iniciales,
-exponentes de Lyapunov y el espacio de fases de sistemas no lineales
+clásica. Su versión simple es el caso más básico de un sistema integrable de
+un grado de libertad con conservación de energía \cite{gitterman2010chaotic}.
+El péndulo doble, en cambio, es un sistema Hamiltoniano de dos grados de
+libertad que exhibe caos determinista cuando la energía total supera un
+umbral crítico, por lo que se usa habitualmente como sistema de referencia
+para estudiar sensibilidad a condiciones iniciales, exponentes de Lyapunov y
+el espacio de fases de sistemas no lineales
 \cite{gitterman2010chaotic,landau2015computational}.
 
 Desde el punto de vista numérico, la integración de ecuaciones diferenciales
@@ -184,16 +187,16 @@ $\Delta = \theta_1 - \theta_2$ y el denominador compartido
 $D = (m_1+m_2)L_1 - m_2 L_1\cos^2\!\Delta$, las aceleraciones angulares son:
 \begin{align}
   \ddot\theta_1 &= \frac{
-    m_2 L_1 \dot\theta_1^2 \sin\Delta\cos\Delta
+    -m_2 L_1 \dot\theta_1^2 \sin\Delta\cos\Delta
     + m_2 g \sin\theta_2 \cos\Delta
-    + m_2 L_2 \dot\theta_2^2 \sin\Delta
+    - m_2 L_2 \dot\theta_2^2 \sin\Delta
     - (m_1+m_2)g\sin\theta_1
   }{D},
   \label{eq:dp_a1}\\[4pt]
   \ddot\theta_2 &= \frac{
-    -m_2 L_2 \dot\theta_2^2 \sin\Delta\cos\Delta
+    m_2 L_2 \dot\theta_2^2 \sin\Delta\cos\Delta
     + (m_1+m_2)\bigl(g\sin\theta_1\cos\Delta
-      - L_1\dot\theta_1^2\sin\Delta - g\sin\theta_2\bigr)
+      + L_1\dot\theta_1^2\sin\Delta - g\sin\theta_2\bigr)
   }{(L_2/L_1)\,D}.
   \label{eq:dp_a2}
 \end{align}
@@ -207,10 +210,9 @@ La energía mecánica total, conservada exactamente, es
 \end{equation}
 El sistema tiene dos grados de libertad y su espacio de fases es
 $(\theta_1,\omega_1,\theta_2,\omega_2) \in \mathbb{R}^4$. Para energías
-suficientemente altas ($E > E_c$, donde $E_c = (m_1+m_2)gL_1 + m_2gL_2$ es
-la energía mínima para que el segundo brazo complete una revolución completa)
-el movimiento puede voltearse sobre las articulaciones, característica
-asociada al comportamiento caótico \cite{gitterman2010chaotic}.
+iniciales suficientemente altas, el segundo brazo deja de oscilar (librar) y
+pasa a rotar completamente sobre su articulación, característica asociada al
+comportamiento caótico \cite{gitterman2010chaotic}.
 
 En este trabajo se usaron los parámetros $L_1 = 1.0$~m, $L_2 = 0.8$~m,
 $m_1 = m_2 = 1.0$~kg y todas las simulaciones parten del reposo
@@ -295,7 +297,14 @@ por su excelente conservación de energía a largo plazo y su estabilidad
 \subsection{Comparación teórica de integradores}
 
 La Tabla~\ref{tab:integradores} resume las propiedades de los cuatro
-métodos implementados.
+métodos implementados. La columna ``Simpléctico'' refiere a la propiedad
+formal demostrada para Hamiltonianos separables $H(q,p)=T(p)+V(q)$, como el
+péndulo simple (Sección~\ref{sec:simple}); en el péndulo doble el término
+cruzado de la energía cinética (ec.~\eqref{eq:energia_doble}) implica una
+matriz de masa no diagonal, por lo que esta garantía formal no se extiende
+sin más al caso acoplado, aunque empíricamente ambos integradores siguen
+mostrando oscilación acotada de la energía en las simulaciones de este
+trabajo.
 
 \begin{table}[H]
   \centering
@@ -303,7 +312,7 @@ métodos implementados.
   \label{tab:integradores}
   \begin{tabular}{lcccc}
     \toprule
-    Método & Orden & Simpléctico & Evaluaciones de $f$/paso
+    Método & Orden & Simpléctico$^\dagger$ & Evaluaciones de $f$/paso
            & Conservación de $E$ \\
     \midrule
     Euler explícito    & 1 & No  & 1 & Deriva secular \\
@@ -312,6 +321,10 @@ métodos implementados.
     Velocity Verlet    & 2 & Sí  & 2 & Oscilación acotada \\
     \bottomrule
   \end{tabular}
+
+  \smallskip
+  \footnotesize $^\dagger$Demostrado para Hamiltonianos separables (péndulo
+  simple); ver texto para la salvedad en el caso acoplado (péndulo doble).
 \end{table}
 
 %% ─────────────────────────────────────────────────────────────────────────────
@@ -373,17 +386,19 @@ puntos de colocación equiespaciados. El entrenamiento se realizó en
 trivial $\hat\theta(t) \equiv 0$ (que satisface la ODE pero ignora los datos):
 
 \begin{enumerate}
-  \item \textbf{Fase 1} (1000 iteraciones, $\lambda=0$): se minimizan
+  \item \textbf{Fase 1} (3000 iteraciones, $\lambda=0$): se minimizan
         únicamente los datos. La red aprende una interpolación razonable
         que respeta la condición inicial.
-  \item \textbf{Fase 2} (1000 iteraciones, $\lambda=1$): partiendo de esa
+  \item \textbf{Fase 2} (hasta 3000 iteraciones, $\lambda=1$): partiendo de esa
         inicialización, se agrega la restricción física para refinar la
         solución hacia la ODE.
 \end{enumerate}
 
-El optimizador L-BFGS-B alcanzó el límite de iteraciones en ambas fases
-(no el criterio de convergencia), con pérdidas finales $\mathcal{L}_1 =
-2.4\times10^{-5}$ y $\mathcal{L}_2 = 1.1\times10^{-3}$ respectivamente.
+El optimizador L-BFGS-B alcanzó el límite de iteraciones en la Fase~1 (no el
+criterio de convergencia) y se detuvo en la Fase~2 tras 2726 iteraciones por
+estancamiento de la búsqueda de línea, con pérdidas finales
+$\mathcal{L}_1 = 1.9\times10^{-5}$ y $\mathcal{L}_2 = 3.2\times10^{-4}$
+respectivamente.
 
 %% ─────────────────────────────────────────────────────────────────────────────
 \section{Análisis de Caos en el Péndulo Doble}
@@ -429,10 +444,10 @@ hasta el caótico:
     \# & Nombre & $\theta_1$ (°) & $\theta_2$ (°) & Descripción \\
     \midrule
     1 & Ordenado       &  20 &  20 & Movimiento cuasi-periódico, sin caos \\
-    2 & Transición     &  80 &  80 & Cuasi-periódico, trayectorias cerradas \\
-    3 & Caótico        & 120 & 150 & Caos débil — sombra diverge lentamente \\
-    4 & Caos fuerte    & 160 & 170 & Caos intenso — divergencia rápida \\
-    5 & Casi invertido & 175 & 179 & Caos máximo — extremad.\ sensible \\
+    2 & Transición     &  80 &  80 & Cuasi-periódico, separación acotada \\
+    3 & Caótico        & 120 & 150 & Caótico — mayor tasa de divergencia medida \\
+    4 & Caos fuerte    & 160 & 170 & Caótico, divergencia rápida \\
+    5 & Casi invertido & 175 & 179 & Caótico, cerca de la inversión completa \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -440,7 +455,9 @@ hasta el caótico:
 La energía inicial crece con el ángulo: para el preset~1 el sistema permanece
 en la zona libratoria, mientras que a partir del preset~3 la energía es
 suficiente para que el segundo brazo complete rotaciones, rompiendo la
-regularidad del espacio de fases.
+regularidad del espacio de fases. Esto no implica que la tasa de divergencia
+crezca monótonamente con la energía inicial dentro del régimen caótico, como
+se discute en la Sección~\ref{sec:resultados}.
 
 \subsection{Exponente de Lyapunov y tiempo de predicción}
 
@@ -483,10 +500,13 @@ La Figura~\ref{fig:comparacion} (panel c) muestra la deriva de energía
 $\Delta E(t) = E(t) - E_0$. El método de Euler explícito exhibe un
 crecimiento monotónico proporcional a $\Delta t$, consistente con su error
 de truncamiento de primer orden: $\Delta E \sim (\Delta t)^1$. Los métodos
-simpléticos (Euler simpléctico y Verlet) mantienen $|\Delta E| < 10^{-4}$~J
-durante toda la integración, oscilando en torno a cero sin deriva secular.
-RK4 presenta la menor deriva absoluta, del orden de $10^{-8}$~J, debido a
-su alta precisión, aunque técnicamente no es simpléctico.
+simpléticos oscilan en torno a cero sin deriva secular, aunque con
+magnitudes distintas: Velocity Verlet mantiene $|\Delta E| \lesssim 10^{-3}$~J,
+mientras que Euler simpléctico oscila con una amplitud mayor,
+$|\Delta E| \lesssim 7\times10^{-2}$~J, consistente con ser un método de
+menor orden (1 vs.\ 2). RK4 presenta la menor deriva absoluta, del orden de
+$10^{-8}$~J, debido a su alta precisión, aunque técnicamente no es
+simpléctico.
 
 \paragraph{Análisis de convergencia.}
 La Figura~\ref{fig:comparacion} (panel d) muestra el error global
@@ -498,9 +518,11 @@ Las pendientes observadas en la escala log-log son:
   \item Euler: pendiente $\approx 1.0$, confirmando orden $\mathcal{O}(\Delta t)$.
   \item RK4: pendiente $\approx 4.0$, confirmando orden $\mathcal{O}(\Delta t^4)$.
 \end{itemize}
-La diferencia de tres órdenes de magnitud en la pendiente implica que RK4
-puede usar pasos de tiempo $\sim (0.05)^{1/3} \approx 3.7\times$ más grandes
-que Euler para el mismo error global.
+La diferencia entre los órdenes de convergencia (1 vs.\ 4) implica que, para
+pasos de tiempo pequeños, el error de RK4 decrece mucho más rápido que el de
+Euler al refinar $\Delta t$: reducir $\Delta t$ a la mitad reduce el error de
+Euler aproximadamente a la mitad, mientras que reduce el de RK4 en un factor
+$\sim 2^4 = 16$.
 
 \begin{figure}[H]
   \centering
@@ -523,23 +545,33 @@ Tabla~\ref{tab:presets}.
 
 \paragraph{Separación del péndulo sombra.}
 La Figura~\ref{fig:caos} muestra la separación $d(t)$ para los cinco presets.
-Para los presets 1 y 2 la separación oscila sin crecer (o crece muy
-lentamente), indicando dinámica cuasi-periódica. A partir del preset~3 la
-separación crece exponencialmente: la distancia entre los dos péndulos
-(inicialmente $d_0 \approx 10^{-3}$~m, invisible) alcanza el orden de 1~m
-en tiempos que disminuyen con la energía inicial. El preset~5 (casi invertido)
-exhibe la mayor tasa de divergencia: incluso una perturbación mínima de
-$10^{-3}$~rad desencadena una trayectoria completamente diferente en menos
-de 5~s.
+Para los presets 1 y 2 la separación oscila de forma acotada, con un máximo
+de $\sim 10^{-2}$~m, muy por debajo de la escala del sistema
+($L_1+L_2=1.8$~m), consistente con dinámica cuasi-periódica. El preset~2
+muestra un ajuste local de pendiente nominalmente positivo
+($\lambda_1 \approx 0.14$~s$^{-1}$), pero al no alcanzar la escala del
+sistema no corresponde a una divergencia exponencial sostenida, por lo que
+se clasifica como no caótico (véase la nota de la Tabla~\ref{tab:lyapunov}).
+A partir del preset~3 la separación sí crece hasta la escala del sistema
+($\sim 2$--$3.5$~m), consistente con caos determinista: una perturbación
+inicial de apenas $10^{-3}$~rad produce, en pocos segundos, una trayectoria
+completamente distinta de la original.
 
 \paragraph{Estimación del exponente de Lyapunov.}
-Los exponentes de Lyapunov estimados a partir de la pendiente de $\ln d(t)$
-se muestran en la Tabla~\ref{tab:lyapunov}. Los presets caóticos presentan
-$\lambda_1 > 0$, con valores que aumentan con la energía inicial, en
-concordancia con la literatura \cite{gitterman2010chaotic}. Los tiempos de
-Lyapunov correspondientes ($\tau_L = 1/\lambda_1$) son del orden de
-$0.2$--$0.7$~s para los presets más caóticos, lo que significa que la
-capacidad de predicción se pierde en pocos segundos.
+Los exponentes de Lyapunov, estimados ajustando $\ln d(t)$ solo en la fase de
+crecimiento contigua previa al primer cruce con la escala del sistema (véase
+Sección~\ref{sec:caos}), se muestran en la Tabla~\ref{tab:lyapunov}. Los tres
+presets con separación no acotada (3--5) presentan $\lambda_1 > 0$, con
+tiempos de Lyapunov $\tau_L = 1/\lambda_1$ entre $\sim 0.6$ y $3.5$~s, lo que
+significa que la capacidad de predicción se pierde en pocos segundos. La tasa
+de divergencia \emph{no} crece monótonamente con la energía inicial: el
+preset~3 diverge más rápido ($\lambda_1 \approx 1.7$~s$^{-1}$) que los
+presets~4 y~5 pese a tener menor energía inicial que ambos. Esto es
+consistente con la naturaleza no trivial del espacio de fases del péndulo
+doble cerca de la transición al caos, donde regiones regulares y caóticas
+coexisten de forma entrelazada y la tasa local de expansión puede depender
+fuertemente de la cercanía a resonancias u órbitas periódicas inestables
+específicas, no solo de la energía total \cite{gitterman2010chaotic}.
 
 \begin{table}[H]
   \centering
@@ -550,13 +582,20 @@ capacidad de predicción se pierde en pocos segundos.
     \toprule
     \# & Nombre & $\lambda_1$ (s$^{-1}$) & $\tau_L$ (s) & Régimen \\
     \midrule
-    1 & Ordenado       & $\leq 0$   & $\infty$     & No caótico \\
-    2 & Transición     & $\approx 0$ & ---          & Límite \\
-    3 & Caótico        & $\sim 1.5$ & $\sim 0.7$   & Caótico débil \\
-    4 & Caos fuerte    & $\sim 3.0$ & $\sim 0.33$  & Caótico \\
-    5 & Casi invertido & $\sim 5.0$ & $\sim 0.2$   & Caótico fuerte \\
+    1 & Ordenado       & $\approx 0$   & $\infty$     & No caótico \\
+    2 & Transición     & $0.14^{\ast}$ & ---          & No caótico$^{\ast}$ \\
+    3 & Caótico        & $1.74$        & $0.57$       & Caótico \\
+    4 & Caos fuerte    & $0.90$        & $1.11$       & Caótico \\
+    5 & Casi invertido & $0.29$        & $3.45$       & Caótico \\
     \bottomrule
   \end{tabular}
+
+  \smallskip
+  \footnotesize $^{\ast}$El ajuste da una pendiente local nominalmente
+  positiva, pero la separación permanece acotada muy por debajo de la escala
+  del sistema (máx.\ $\sim 10^{-2}$~m); no se observa divergencia exponencial
+  sostenida, por lo que el preset se clasifica como no caótico pese al valor
+  nominal de $\lambda_1$.
 \end{table}
 
 \begin{figure}[H]
@@ -564,11 +603,12 @@ capacidad de predicción se pierde en pocos segundos.
   \includegraphics[width=0.90\textwidth]{separacion_sombra.png}
   \caption{Separación $d(t)$ (ec.~\eqref{eq:separacion}) entre el péndulo
     principal y el sombra ($\delta\theta_1 = 10^{-3}$~rad) para los cinco
-    presets de la Tabla~\ref{tab:presets}. Escala vertical logarítmica; la
-    pendiente de cada curva en la fase de crecimiento lineal corresponde al
-    mayor exponente de Lyapunov $\lambda_1$. Los presets 1 y 2 no muestran
-    crecimiento sostenido (régimen regular), mientras que los presets 3--5
-    muestran divergencia exponencial característica del caos determinista.}
+    presets de la Tabla~\ref{tab:presets}. Escala vertical logarítmica. Los
+    presets 1 y 2 no muestran crecimiento sostenido hasta la escala del
+    sistema (régimen regular, pese a que el preset 2 exhibe un ajuste local
+    de pendiente nominalmente positivo), mientras que los presets 3--5
+    muestran divergencia hasta la escala del sistema, característica del
+    caos determinista.}
   \label{fig:caos}
 \end{figure}
 
@@ -576,10 +616,10 @@ capacidad de predicción se pierde en pocos segundos.
 La Figura~\ref{fig:fase_doble} muestra el espacio de fases $(\theta_1,
 \omega_1)$ para los cinco presets (integración de $T = 20$~s). En el régimen
 periódico (presets 1 y 2) las curvas son cerradas, indicando órbitas
-regulares (toros invariantes en la terminología de la teoría KAM). En el
-régimen caótico (presets 3--5) las curvas se abren y llenan ergódicamente
-una región del espacio de fases, comportamiento característico de las
-capas estocásticas que rodean a los puntos hiperbólicos del mapa de
+regulares (toros invariantes, en la terminología de la teoría KAM). En el
+régimen caótico (presets 3--5) las curvas se abren y cubren de forma
+ergódica una región del espacio de fases, comportamiento típico de las
+capas estocásticas alrededor de los puntos hiperbólicos del mapa de
 Poincaré.
 
 \begin{figure}[H]
@@ -606,16 +646,18 @@ divergencia observada entre trayectorias es de origen físico y no numérico.
 
 La Figura~\ref{fig:pinn} muestra los resultados del entrenamiento de la PINN
 con $N_d = 20$ puntos de datos ruidosos ($\sigma = 0.01$~rad) y $\lambda = 1$.
-La red reproduce fielmente la solución RK4 de referencia durante todo el
-intervalo $[0, 5]$~s, incluso en regiones sin datos de entrenamiento, gracias
-a la restricción impuesta por $\mathcal{L}_\text{física}$.
+La red reproduce la solución RK4 de referencia con buena precisión durante
+todo el intervalo $[0, 5]$~s, incluso en regiones sin datos de entrenamiento,
+gracias a la restricción impuesta por $\mathcal{L}_\text{física}$.
 
 El RMSE entre la predicción PINN y la solución RK4 de referencia fue de
-$\approx 0.006$~rad, inferior al ruido de los datos ($\sigma = 0.01$~rad),
-lo que confirma que la combinación de backpropagación analítica, entrenamiento
-en dos fases y anclaje de la condición inicial permite una convergencia
-robusta. La restricción física actúa como regularizador efectivo: guía la
-optimización hacia la solución correcta en regiones sin datos de entrenamiento.
+$\approx 0.0033$~rad, inferior al ruido de los datos ($\sigma = 0.01$~rad),
+para esta semilla e inicialización particulares (no se promediaron múltiples
+corridas). El resultado es consistente con que la combinación de
+backpropagación analítica, entrenamiento en dos fases y anclaje de la
+condición inicial permite una buena convergencia. La restricción física
+actúa como regularizador efectivo: guía la optimización hacia la solución
+correcta en regiones sin datos de entrenamiento.
 
 \begin{figure}[H]
   \centering
@@ -650,7 +692,7 @@ cuatro integradores y una PINN. Las conclusiones principales son:
 \begin{enumerate}
   \item \textbf{Integradores simpléticos vs.\ no simpléticos.}
         Los integradores simpléticos (Euler simpléctico y Velocity Verlet)
-        preservan la estructura hereditaria del flujo Hamiltoniano y
+        preservan la estructura simpléctica del flujo Hamiltoniano y
         mantienen la energía mecánica acotada indefinidamente, a diferencia
         de Euler explícito que introduce una deriva secular. RK4 logra
         el menor error absoluto para pasos de tiempo moderados, con
@@ -658,11 +700,13 @@ cuatro integradores y una PINN. Las conclusiones principales son:
 
   \item \textbf{Transición al caos en el péndulo doble.}
         El péndulo doble exhibe una transición clara al caos determinista
-        conforme crece la energía inicial. En el régimen caótico, la
-        separación entre trayectorias perturbadas crece exponencialmente,
-        con exponentes de Lyapunov estimados en $\lambda_1 \sim 1.5$--$5.0$
-        s$^{-1}$ dependiendo del preset, lo que implica tiempos de predicción
-        de $\sim 0.2$--$0.7$~s.
+        conforme crece la energía inicial, aunque la tasa de divergencia
+        dentro del régimen caótico no crece monótonamente con dicha energía.
+        En el régimen caótico, la separación entre trayectorias perturbadas
+        crece exponencialmente hasta la escala del sistema, con exponentes
+        de Lyapunov estimados en $\lambda_1 \sim 0.3$--$1.7$ s$^{-1}$
+        dependiendo del preset, lo que implica tiempos de predicción de
+        $\sim 0.6$--$3.5$~s.
 
   \item \textbf{Impacto del integrador en el estudio del caos.}
         Para el estudio numérico del caos, la elección del integrador es

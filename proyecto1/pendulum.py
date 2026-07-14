@@ -37,13 +37,13 @@ CHAOS_PRESETS = [
     {"name": "Ordenado",       "t1":  20, "t2":  20,
      "desc": "Movimiento casi-periódico, sin caos"},
     {"name": "Transición",     "t1":  80, "t2":  80,
-     "desc": "Cuasi-periódico, trayectorias cerradas"},
+     "desc": "Cuasi-periódico, separación acotada"},
     {"name": "Caótico",        "t1": 120, "t2": 150,
-     "desc": "Caos débil — sombra diverge lentamente"},
+     "desc": "Caótico — mayor tasa de divergencia medida"},
     {"name": "Caos fuerte",    "t1": 160, "t2": 170,
-     "desc": "Caos intenso — divergencia rápida"},
+     "desc": "Caótico, divergencia rápida"},
     {"name": "Casi invertido", "t1": 175, "t2": 179,
-     "desc": "Caos máximo — extremadamente sensible"},
+     "desc": "Caótico, cerca de la inversión completa"},
 ]
 SHADOW_DELTA = 0.001    # perturbación inicial (rad) para el péndulo sombra
 
@@ -181,15 +181,15 @@ class DoublePendulum:
 
         denom = (m1 + m2) * L1 - m2 * L1 * cd**2
 
-        a1 = (m2 * L1 * w1**2 * sd * cd
+        a1 = (-m2 * L1 * w1**2 * sd * cd
               + m2 * G  * np.sin(t2) * cd
-              + m2 * L2 * w2**2 * sd
+              - m2 * L2 * w2**2 * sd
               - (m1 + m2) * G * np.sin(t1)) / denom
 
-        a2 = (-m2 * L2 * w2**2 * sd * cd
-              + (m1 + m2) * (G * np.sin(t1) * cd
-                             - L1 * w1**2 * sd
-                             - G * np.sin(t2))) / ((L2 / L1) * denom)
+        a2 = (m2 * L2 * w2**2 * sd * cd
+              + (m1 + m2) * G * np.sin(t1) * cd
+              + (m1 + m2) * L1 * w1**2 * sd
+              - (m1 + m2) * G * np.sin(t2)) / ((L2 / L1) * denom)
 
         return np.array([a1, a2])
 

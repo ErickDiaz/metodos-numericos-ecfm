@@ -1,0 +1,590 @@
+\documentclass[12pt,a4paper]{article}
+
+%% ── Paquetes ──────────────────────────────────────────────────────────────────
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+
+%% Matemáticas
+\usepackage{amsmath,amssymb,amsfonts}
+
+%% Figuras y tablas
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{subcaption}
+
+%% Geometría de página (estilo Elsevier/JCP)
+\usepackage[top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm]{geometry}
+
+%% Interlineado
+\usepackage{setspace}
+\onehalfspacing
+
+%% Secciones y abstract
+\usepackage{abstract}
+\renewcommand{\abstractnamefont}{\normalfont\bfseries}
+
+%% Encabezados
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Métodos Numéricos Avanzados — ECFM/USAC}
+\fancyhead[R]{\small 2026}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+%% Referencias
+\usepackage[numbers,sort&compress]{natbib}
+\bibliographystyle{unsrtnat}
+
+%% Hipervínculos
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,
+            urlcolor=blue!60!black]{hyperref}
+
+%% Código (por si se quiere incluir fragmentos)
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\small,breaklines=true}
+
+%% ── Metadatos ─────────────────────────────────────────────────────────────────
+\title{\large\bfseries Percolación de Sitios en Redes 2D:\\
+  Umbral Crítico, Escalamiento de Tamaño Finito\\
+  y el Algoritmo Incremental de Newman-Ziff}
+
+\author{Erick Díaz\\[4pt]
+  \small Escuela de Ciencias Físicas y Matemáticas, Programas de Maestría\\
+  \small Universidad de San Carlos de Guatemala\\
+  \small \texttt{erick.diaz@ecfm.usac.edu.gt}}
+
+\date{Julio 2026}
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+%% ── Abstract ──────────────────────────────────────────────────────────────────
+\begin{abstract}
+Se presenta un estudio computacional de la percolación de sitios en una red
+cuadrada 2D. Se implementan dos algoritmos para muestrear observables en
+función de la probabilidad de ocupación $p$: un enfoque ingenuo que
+regenera la red y reetiqueta clusters desde cero para cada $p$ mediante
+\textit{flood-fill}, y el algoritmo incremental de Newman y Ziff
+\citep{newman2000efficient}, que ocupa los $L^2$ sitios uno a la vez con una
+estructura Union-Find y obtiene la curva completa en función de $p$ en un
+solo barrido. Se valida numéricamente el umbral crítico
+$p_c \approx 0.5927$ \citep{newman2000efficient}, se extraen los exponentes
+críticos de escalamiento de tamaño finito ($\gamma/\nu$, $\beta/\nu$,
+$1/\nu$) y se comparan contra los valores exactos conocidos de la teoría de
+percolación 2D \citep{stauffer1994introduction}. El algoritmo de
+Newman-Ziff resulta varias veces más eficiente que el enfoque ingenuo
+($\sim 5\times$ para 80 valores de $p$, creciendo sin cota con la resolución
+deseada), ya que reutiliza un único barrido para todos los valores de $p$.
+Finalmente, se discute la
+percolación de sitios como modelo de juguete de la conectividad de redes de
+fracturas y vesículas en sistemas volcánicos, un vínculo cualitativo bien
+documentado en la literatura de vulcanología física
+\citep{klug1996permeability,rust2004permeability,giachetti2019bubble,heap2017permeability},
+relevante para el trabajo de tesis del autor sobre muografía volcánica.
+
+\medskip
+\noindent\textbf{Palabras clave:} percolación, umbral crítico, Union-Find,
+algoritmo de Newman-Ziff, escalamiento de tamaño finito, permeabilidad
+volcánica.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Introducción}
+\label{sec:intro}
+%% ─────────────────────────────────────────────────────────────────────────────
+
+La teoría de percolación fue introducida por Broadbent y Hammersley
+\citep{broadbent1957percolation} como un marco distinto de la difusión
+clásica: en vez de estudiar cómo un fluido se mueve a través de un medio
+determinista, la percolación estudia cómo la \emph{aleatoriedad del medio
+mismo} determina si existe un camino conectado a través de él. Su ejemplo
+más simple, la percolación de sitios en una red regular, consiste en ocupar
+cada sitio de una red con probabilidad $p$ independiente y preguntar si
+existe un cluster de sitios ocupados que conecte un extremo de la red con el
+opuesto. Para $p$ menor que un umbral crítico $p_c$ solo existen clusters
+finitos; para $p > p_c$ emerge un cluster que abarca toda la red (el
+cluster ``percolante''). Esta transición es un ejemplo típico de
+transición de fase geométrica de segundo orden, con exponentes críticos
+universales que no dependen de los detalles microscópicos de la red
+\citep{stauffer1994introduction}.
+
+Computacionalmente, el problema central no es solo generar la red aleatoria
+sino \emph{identificar sus clusters conectados} de forma eficiente. El
+enfoque de libro de texto —generar una red a una $p$ fija y recorrerla con
+\textit{flood-fill} o \textit{breadth-first search} (BFS)— requiere repetir
+todo el trabajo de etiquetado para cada valor de $p$ que se quiera muestrear.
+Newman y Ziff \citep{newman2000efficient} propusieron un algoritmo
+incremental basado en la estructura de datos Union-Find que ocupa los sitios
+uno a la vez en un orden aleatorio, de modo que una sola ejecución produce
+la curva completa de cualquier observable en función de $p$ para
+\emph{todos} los valores de $p$ simultáneamente. Este es el mismo tipo de
+contraste que motivó comparar Metropolis contra el algoritmo de cluster de
+Wolff en el modelo de Ising: un método ingenuo de referencia frente a un
+algoritmo que explota la estructura incremental del problema para ganar
+eficiencia.
+
+Un motivo adicional para estudiar percolación en este trabajo es su
+conexión, bien documentada en la literatura de vulcanología física, con la
+permeabilidad de redes de fracturas y vesículas en magmas y rocas
+volcánicas. Klug y Cashman \citep{klug1996permeability} mostraron que el
+estilo de una erupción —efusiva, si el gas logra escapar, o explosiva, si
+queda atrapado y fragmenta el magma— no depende de un umbral fijo de
+vesicularidad sino del desarrollo de conectividad tipo percolación entre
+burbujas de gas. Trabajos posteriores
+\citep{rust2004permeability,giachetti2019bubble} refinaron esta idea
+midiendo directamente el umbral de percolación de la conectividad de
+burbujas, y Heap et al.\ \citep{heap2017permeability} extendieron el
+concepto a la permeabilidad de redes de fracturas a escala de todo un
+edificio volcánico presurizado. Esta es precisamente la clase de
+heterogeneidad interna —conductos y zonas fracturadas conectadas o
+aisladas— que técnicas de imagen de densidad como la muografía volcánica
+buscan reconstruir \citep{jourde2013muon}, que es el tema de tesis del
+autor. El presente trabajo no pretende modelar un volcán específico, sino
+usar la percolación de sitios 2D como el ``modelo de juguete'' estadístico
+más simple de esa misma pregunta de conectividad.
+
+El objetivo de este trabajo es triple: (1)~implementar y validar el
+algoritmo incremental de Newman-Ziff contra un enfoque ingenuo de
+flood-fill; (2)~caracterizar la transición de percolación mediante sus
+observables estándar (probabilidad de percolación, parámetro de orden,
+tamaño medio de cluster) y extraer sus exponentes críticos vía
+escalamiento de tamaño finito; y (3)~discutir la interpretación física del
+modelo en el contexto de permeabilidad volcánica.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Modelo}
+\label{sec:modelo}
+%% ─────────────────────────────────────────────────────────────────────────────
+
+\subsection{Percolación de sitios}
+
+Sobre una red cuadrada $L \times L$ con condiciones de frontera abiertas,
+cada uno de los $N = L^2$ sitios se ocupa independientemente con
+probabilidad $p$. Dos sitios ocupados están conectados si son vecinos más
+cercanos (4 vecinos por sitio). Un \emph{cluster} es una componente conexa
+maximal de sitios ocupados. Se dice que el sistema \emph{percola} si existe
+un cluster que conecta la fila superior con la fila inferior de la red.
+
+Los observables estándar son:
+\begin{align}
+  \Pi(p, L) &= \Pr[\text{existe un cluster percolante}], \label{eq:pi}\\
+  P_\infty(p, L) &= \frac{\langle s_{\max}\rangle}{N}, \label{eq:pinf}\\
+  S(p, L) &= \frac{\sum_s{}' s^2 \, n_s(p)}{\sum_s{}' s \, n_s(p)}
+    = \frac{\langle \sum_s{}' s^2 n_s\rangle}{\langle \sum_s{}' s\, n_s\rangle},
+  \label{eq:S}
+\end{align}
+donde $s_{\max}$ es el tamaño del cluster más grande, $n_s(p)$ es el número
+de clusters de tamaño $s$, y la prima indica que se excluye el cluster más
+grande de la suma (análogo a excluir el cluster percolante al calcular una
+susceptibilidad). $P_\infty$ es el parámetro de orden de la transición y
+$S(p)$ es el análogo de una susceptibilidad: diverge (en el límite
+termodinámico) en $p_c$.
+
+En el límite $L \to \infty$, cerca de $p_c$:
+\begin{equation}
+  P_\infty(p) \sim (p - p_c)^{\beta}, \qquad
+  S(p) \sim |p - p_c|^{-\gamma}, \qquad p > p_c,
+  \label{eq:exponentes}
+\end{equation}
+con exponentes críticos universales exactos en 2D
+\citep{stauffer1994introduction}:
+\begin{equation}
+  \beta = \frac{5}{36} \approx 0.139, \qquad
+  \gamma = \frac{43}{18} \approx 2.389, \qquad
+  \nu = \frac{4}{3} \approx 1.333,
+  \label{eq:exponentes_exactos}
+\end{equation}
+donde $\nu$ gobierna la divergencia de la longitud de correlación,
+$\xi \sim |p-p_c|^{-\nu}$.
+
+\subsection{Umbral crítico}
+
+A diferencia de la percolación de enlaces en la red cuadrada, donde la
+autodualidad de la red permite una demostración rigurosa de que
+$p_c^{\text{enlace}} = 1/2$ \citep{kesten1980critical}, la percolación de
+\emph{sitios} en la red cuadrada no tiene un valor crítico exacto conocido
+analíticamente. El valor numérico aceptado, obtenido con un algoritmo de
+Monte Carlo de alta precisión, es
+\begin{equation}
+  p_c^{\text{sitio}} = 0.59274621(13)
+  \label{eq:pc}
+\end{equation}
+\citep{newman2000efficient}, que se usa en este trabajo como referencia
+para validar las simulaciones.
+
+\subsection{Interpretación física: permeabilidad de fracturas volcánicas}
+\label{sec:interpretacion}
+
+En el contexto de un edificio volcánico, los ``sitios ocupados'' de este
+modelo de juguete pueden interpretarse como segmentos de fractura,
+vesículas conectadas o zonas de alta permeabilidad dentro de la roca o el
+magma, y $p$ como la fracción de la roca que estas ocupan. Klug y Cashman
+\citep{klug1996permeability} argumentan que el estilo eruptivo depende de si
+esta red alcanza o no un umbral de conectividad de percolación: por debajo
+del umbral, el gas queda atrapado en vesículas aisladas y su expansión
+puede fragmentar el magma explosivamente; por encima, existe una vía
+percolante que permite que el gas escape (desgasificación pasiva),
+favoreciendo una erupción efusiva. Heap et al.\ \citep{heap2017permeability}
+extienden esta lógica de conectividad a la escala de fracturas de todo el
+edificio volcánico presurizado. Es importante ser explícito sobre el
+alcance de esta analogía: no existe, hasta donde se pudo determinar, una
+conexión directa publicada entre teoría de percolación y muografía
+volcánica; el vínculo aquí es conceptual —ambas técnicas tratan, desde
+ángulos distintos (estadístico uno, de imagen geofísica el otro), la misma
+pregunta de conectividad y heterogeneidad interna de un volcán— y se
+plantea como motivación, no como resultado establecido en la literatura.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Métodos Numéricos}
+\label{sec:metodos}
+%% ─────────────────────────────────────────────────────────────────────────────
+
+\subsection{Union-Find}
+
+Ambos algoritmos usados en este trabajo dependen de una estructura
+Union-Find (conjuntos disjuntos) con las optimizaciones estándar de unión
+por tamaño y compresión de camino, que da un costo amortizado
+$\mathcal{O}(\alpha(N))$ por operación, con $\alpha$ la función inversa de
+Ackermann (esencialmente constante en la práctica).
+
+\subsection{Enfoque ingenuo (flood-fill por cada $p$)}
+
+Para cada valor de $p$ a muestrear, se genera una red $L\times L$ nueva
+(cada sitio ocupado independientemente con probabilidad $p$) y se
+etiquetan sus clusters desde cero recorriendo la red con una búsqueda en
+profundidad (\textit{flood-fill}): se visita cada sitio ocupado no
+etiquetado y se expande su cluster a los vecinos ocupados no visitados.
+Este método es exacto pero, si se quieren $M$ valores de $p$ con $K$
+muestras cada uno, requiere $M \times K$ relabelados completos e
+independientes de la red — todo el trabajo de un valor de $p$ se descarta
+al pasar al siguiente.
+
+\subsection{Algoritmo incremental de Newman-Ziff}
+
+El algoritmo de Newman y Ziff \citep{newman2000efficient} explota que las
+configuraciones de percolación para $p$ creciente están anidadas: si se
+ocupan los $N$ sitios uno a la vez en un orden aleatorio (una permutación
+uniforme de los $N$ sitios), el estado de la red tras ocupar $n$ sitios es
+exactamente una muestra de percolación de sitios en el ensamble
+microcanónico con $p = n/N$. Ocupar un sitio nuevo solo requiere revisar
+sus hasta 4 vecinos ya ocupados y unir sus clusters con Union-Find,
+actualizando en $\mathcal{O}(1)$ amortizado el tamaño del cluster más
+grande y la suma de cuadrados de tamaños de cluster (necesaria para
+$S(p)$, ec.~\eqref{eq:S}). De este modo, \textbf{un solo barrido de $N$
+pasos produce la curva completa de cualquier observable para los $N+1$
+valores posibles de $p$}, en lugar de requerir una simulación independiente
+por cada $p$.
+
+Para detectar percolación borde-a-borde en $\mathcal{O}(1)$ por paso, se
+agregan dos sitios ``fantasma'' (TOP y BOTTOM) conectados a la fila
+superior e inferior respectivamente; existe un cluster percolante si y solo
+si \texttt{find(TOP) == find(BOTTOM)}. Un detalle de implementación no
+trivial: usar la \emph{misma} estructura Union-Find para los sitios
+fantasma y para las estadísticas de tamaño de cluster introduce un sesgo,
+porque el nodo fantasma fusiona artificialmente clusters que solo tocan el
+mismo borde pero que \emph{no} están conectados entre sí por ningún camino
+físico, inflando el tamaño de cluster reportado. Este trabajo usa dos
+estructuras Union-Find en paralelo: una únicamente con los $N$ sitios
+físicos para las estadísticas de tamaño, y otra con los sitios fantasma
+exclusivamente para la detección de percolación. La corrección se validó
+comparando, para múltiples semillas aleatorias y valores intermedios de
+$n$, el tamaño del cluster mayor y la suma de cuadrados obtenidos por el
+algoritmo incremental contra flood-fill aplicado al mismo conjunto exacto
+de sitios ocupados, verificando coincidencia exacta en 100/100 casos de
+prueba.
+
+\subsection{Escalamiento de tamaño finito}
+
+Para extraer los exponentes críticos, se corrió el algoritmo de Newman-Ziff
+para $L \in \{8, 16, 32, 64, 128\}$, promediando 200 realizaciones
+independientes por tamaño. Se ubicó el máximo $S_{\max}(L)$ mediante
+interpolación cuadrática alrededor del pico discreto, y se ajustaron
+relaciones log-log:
+\begin{equation}
+  S_{\max}(L) \sim L^{\gamma/\nu}, \qquad
+  P_\infty(p_c, L) \sim L^{-\beta/\nu}, \qquad
+  |p^*(L) - p_c| \sim L^{-1/\nu},
+  \label{eq:fss_fits}
+\end{equation}
+donde $p^*(L)$ es la ubicación del pico de $S(p,L)$ (la temperatura
+pseudo-crítica a tamaño finito). Adicionalmente se verificó el colapso de
+datos $P_\infty L^{\beta/\nu}$ vs.\ $(p-p_c)L^{1/\nu}$ usando los
+exponentes exactos de la ec.~\eqref{eq:exponentes_exactos}.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Resultados y Discusión}
+\label{sec:resultados}
+%% ─────────────────────────────────────────────────────────────────────────────
+
+\subsection{Observables en función de $p$}
+
+La Figura~\ref{fig:observables} muestra $\Pi(p)$, $P_\infty(p)$ y $S(p)$
+para $L \in \{16, 32, 64, 128\}$. Los tres observables muestran el
+comportamiento esperado de una transición de fase de segundo orden: la
+probabilidad de percolación $\Pi(p)$ se agudiza en un escalón cada vez más
+pronunciado alrededor de $p_c \approx 0.593$ conforme $L$ crece; el
+parámetro de orden $P_\infty(p)$ es aproximadamente cero para $p < p_c$ y
+crece continuamente para $p > p_c$, con todas las curvas de distintos $L$
+cruzándose muy cerca de $p_c$ (comportamiento característico de una
+transición continua); y $S(p)$ desarrolla un pico cada vez más alto y
+estrecho en $p_c$, consistente con la divergencia de la susceptibilidad en
+el límite termodinámico.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{observables.png}
+  \caption{Observables de percolación de sitios en función de $p$, para
+    $L \in \{16, 32, 64, 128\}$ (200 realizaciones por tamaño, algoritmo de
+    Newman-Ziff). La línea vertical marca $p_c = 0.59274621$
+    \citep{newman2000efficient}. (a)~Probabilidad de percolación borde a
+    borde. (b)~Parámetro de orden $P_\infty(p)$. (c)~Tamaño medio de
+    cluster finito $S(p)$.}
+  \label{fig:observables}
+\end{figure}
+
+\subsection{Escalamiento de tamaño finito y exponentes críticos}
+
+La Figura~\ref{fig:fss} muestra los ajustes de escalamiento de tamaño
+finito. La Tabla~\ref{tab:exponentes} resume los exponentes estimados
+comparados contra los valores exactos.
+
+\begin{table}[H]
+  \centering
+  \caption{Exponentes críticos estimados vía escalamiento de tamaño finito
+    ($L=8,16,32,64,128$) comparados contra los valores exactos de la
+    percolación de sitios 2D \citep{stauffer1994introduction}.}
+  \label{tab:exponentes}
+  \begin{tabular}{lccc}
+    \toprule
+    Cantidad & Estimado & Exacto & Error relativo \\
+    \midrule
+    $\gamma/\nu$ & 1.42 & 1.79 & $\sim 21\%$ \\
+    $\beta/\nu$  & 0.14 & 0.10 & $\sim 33\%$ \\
+    $1/\nu$      & 1.03 & 0.75 & $\sim 38\%$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Los tres exponentes muestran errores relativos de entre $\sim 20\%$ y
+$\sim 40\%$ respecto al valor exacto, con apenas 5 tamaños de red y 200
+muestras por tamaño. Esto es consistente con lo esperado para una estimación
+de escalamiento de tamaño finito con estadística modesta y tamaños de red
+pequeños ($L \leq 128$), donde las correcciones de escalamiento subdominantes
+no son despreciables; una estimación más precisa requeriría promediar más
+muestras y extender el rango de $L$. El colapso de datos (panel c de la
+Figura~\ref{fig:fss}),
+restringido a la región crítica $|(p-p_c)L^{1/\nu}| < 6$ usando los
+exponentes \emph{exactos} de la ec.~\eqref{eq:exponentes_exactos} (sin
+ajuste), muestra que las curvas de $P_\infty L^{\beta/\nu}$ para los cinco
+tamaños colapsan razonablemente sobre una única curva maestra cerca de la
+transición, con desviaciones crecientes hacia los extremos —esperadas para
+tamaños de red modestos, donde las correcciones de escalamiento
+subdominantes no son despreciables.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{finite_size_scaling.png}
+  \caption{Escalamiento de tamaño finito de la percolación de sitios 2D.
+    (a)~$S_{\max}(L) \sim L^{\gamma/\nu}$. (b)~$P_\infty(p_c,L) \sim
+    L^{-\beta/\nu}$. (c)~Colapso de datos con los exponentes exactos
+    $\beta=5/36$, $\nu=4/3$, en la región crítica.}
+  \label{fig:fss}
+\end{figure}
+
+\subsection{Comparación algorítmica: ingenuo vs.\ Newman-Ziff}
+
+La Figura~\ref{fig:algoritmos} compara el tiempo de cómputo de ambos
+algoritmos al solicitar curvas con un número creciente de valores de $p$,
+para $L=48$. El tiempo del algoritmo ingenuo crece linealmente con el
+número de valores de $p$ solicitados, ya que cada uno requiere relabelar
+la red completa desde cero; el tiempo de Newman-Ziff permanece
+esencialmente constante, porque un único barrido produce la curva completa
+para los $N+1$ valores posibles de $p$ simultáneamente. Con 80 valores de
+$p$ y 50 muestras cada uno, el algoritmo ingenuo tarda $\sim 7.8$~s frente
+a $\sim 1.6$~s de Newman-Ziff (panel b), una ganancia de $\sim 5\times$ que
+sigue creciendo con el número de valores de $p$ requeridos —y que sería
+aún mayor si se pidiera la resolución completa de $N+1$ puntos que
+Newman-Ziff entrega sin costo adicional. El panel derecho confirma que
+ambos algoritmos coinciden dentro del error estadístico esperado, con la
+mayor dispersión relativa cerca de $p_c$ (donde la varianza de
+$P_\infty$ es intrínsecamente mayor).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{algorithm_comparison.png}
+  \caption{Comparación entre el enfoque ingenuo (flood-fill independiente
+    por cada $p$) y el algoritmo incremental de Newman-Ziff, para $L=48$.
+    (a)~Tiempo de cómputo vs.\ número de valores de $p$ solicitados: lineal
+    para el método ingenuo, esencialmente constante para Newman-Ziff.
+    (b)~Verificación de que ambos algoritmos producen el mismo
+    $P_\infty(p)$.}
+  \label{fig:algoritmos}
+\end{figure}
+
+\subsection{Relación con la permeabilidad volcánica}
+
+Como se discutió en la Sección~\ref{sec:interpretacion}, el mecanismo
+cualitativo de este modelo de juguete reproduce el mismo tipo de umbral de
+conectividad que controla si el gas atrapado en un magma en ascenso escapa
+(erupción efusiva) o queda confinado y fragmenta el magma (erupción
+explosiva) \citep{klug1996permeability,rust2004permeability}. La
+Figura~\ref{fig:observables} ilustra este mecanismo: para $p$
+apenas por debajo del umbral, prácticamente todo el sistema consiste en
+clusters finitos y aislados (gas atrapado); cruzando el umbral, emerge
+abruptamente una vía conectada de un extremo a otro del sistema
+(desgasificación posible). Es importante notar que esta correspondencia es
+solo cualitativa: el valor numérico $p_c\approx 0.593$ obtenido aquí
+corresponde a percolación de sitios en una red cuadrada 2D, y no es
+comparable directamente con los umbrales de vesicularidad medidos en magmas
+reales ($\sim 30$--$40\%$, típicamente interpretados con percolación
+continua en 3D, una clase de universalidad distinta). La transición se
+vuelve más abrupta conforme
+crece el tamaño del sistema (Figura~\ref{fig:observables}a), lo cual es
+consistente con observaciones de que pequeños cambios en la conectividad
+de la red de vesículas o fracturas pueden producir cambios abruptos en el
+estilo eruptivo \citep{klug1996permeability,heap2017permeability}. Este
+trabajo no reconstruye una red de fracturas real ni compara contra datos de
+muografía; establece únicamente el modelo estadístico más simple sobre el
+cual se podría, en trabajo futuro, calibrar un umbral de percolación
+efectivo y compararlo con mapas de opacidad reconstruidos por muografía.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\section{Conclusiones}
+\label{sec:conclusiones}
+%% ─────────────────────────────────────────────────────────────────────────────
+
+\begin{enumerate}
+  \item \textbf{Validación del algoritmo incremental.} El algoritmo de
+        Newman-Ziff, implementado con dos estructuras Union-Find en
+        paralelo (una para estadísticas de tamaño, otra para detección de
+        percolación borde-a-borde), reproduce exactamente los resultados
+        de flood-fill aplicado al mismo conjunto de sitios ocupados
+        (100/100 casos de prueba), y recupera el umbral crítico numérico
+        $p_c \approx 0.593$ \citep{newman2000efficient}.
+
+  \item \textbf{Eficiencia algorítmica.} Newman-Ziff obtiene la curva
+        completa de cualquier observable en función de $p$ en un único
+        barrido de costo $\mathcal{O}(N)$, frente al costo
+        $\mathcal{O}(M \cdot N)$ del enfoque ingenuo para $M$ valores de
+        $p$. La ganancia medida fue de $\sim 5\times$ para 80 valores de
+        $p$, y crece sin cota con la resolución deseada en $p$.
+
+  \item \textbf{Exponentes críticos.} Los tres exponentes ($\gamma/\nu$,
+        $\beta/\nu$, $1/\nu$) se recuperaron con errores relativos de
+        $\sim 20$--$40\%$ respecto al valor exacto, usando solo 5 tamaños de
+        red y 200 muestras por tamaño; esto es consistente con las
+        correcciones de escalamiento subdominantes esperadas para tamaños de
+        red modestos y sugiere que una estadística mayor mejoraría la
+        precisión.
+
+  \item \textbf{Interpretación física.} La percolación de sitios sirve
+        como modelo de juguete conceptual de la conectividad de fracturas
+        y vesículas que, según literatura real de vulcanología física
+        \citep{klug1996permeability,rust2004permeability,heap2017permeability},
+        controla la transición entre erupciones efusivas y explosivas —una
+        pregunta de conectividad de heterogeneidades internas afín, en
+        espíritu, a la que la muografía volcánica busca resolver mediante
+        imagen de densidad.
+\end{enumerate}
+
+Como trabajo futuro se propone extender el modelo a percolación de enlaces
+(relevante para redes de fracturas discretas) y a tres dimensiones, así
+como explorar percolación con correlaciones espaciales (en vez de
+ocupación i.i.d.) para representar redes de fracturas geológicamente más
+realistas.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\appendix
+\section{Disponibilidad de código}
+\label{apx:codigo}
+
+El código fuente completo está disponible públicamente en:
+\begin{center}
+  \url{https://github.com/ErickDiaz/metodos-numericos-ecfm}
+\end{center}
+directorio \texttt{proyecto2/}. Los archivos principales son:
+
+\begin{itemize}
+  \item \texttt{percolation.py}: núcleo — Union-Find, algoritmo incremental
+        de Newman-Ziff, flood-fill ingenuo, constantes críticas.
+  \item \texttt{observables.py}: $\Pi(p)$, $P_\infty(p)$, $S(p)$ para
+        varios $L$.
+  \item \texttt{finite\_size\_scaling.py}: extracción de exponentes
+        críticos y colapso de datos.
+  \item \texttt{algorithm\_comparison.py}: comparación de tiempo de
+        cómputo entre el enfoque ingenuo y Newman-Ziff.
+  \item \texttt{proyecto2.ipynb}: notebook integrador con todos los
+        resultados.
+\end{itemize}
+
+Todas las figuras se regeneran ejecutando \texttt{make figures} en el
+directorio del proyecto. El entorno de ejecución se gestiona con
+\texttt{Poetry} (Python~3.10); las dependencias están en
+\texttt{pyproject.toml}.
+
+%% ─────────────────────────────────────────────────────────────────────────────
+\begin{thebibliography}{99}
+
+\bibitem{broadbent1957percolation}
+S.~R.~Broadbent, J.~M.~Hammersley,
+Percolation processes: I. Crystals and mazes,
+\textit{Mathematical Proceedings of the Cambridge Philosophical Society}
+\textbf{53}(3) (1957) 629--641.
+
+\bibitem{stauffer1994introduction}
+D.~Stauffer, A.~Aharony,
+\textit{Introduction to Percolation Theory},
+2nd revised ed., Taylor \& Francis, 1994.
+
+\bibitem{kesten1980critical}
+H.~Kesten,
+The critical probability of bond percolation on the square lattice equals 1/2,
+\textit{Communications in Mathematical Physics} \textbf{74}(1) (1980) 41--59.
+
+\bibitem{newman2000efficient}
+M.~E.~J.~Newman, R.~M.~Ziff,
+Efficient Monte Carlo algorithm and high-precision results for percolation,
+\textit{Physical Review Letters} \textbf{85} (2000) 4104--4107.
+
+\bibitem{klug1996permeability}
+C.~Klug, K.~V.~Cashman,
+Permeability development in vesiculating magmas: implications for
+fragmentation,
+\textit{Bulletin of Volcanology} \textbf{58}(2-3) (1996) 87--100.
+
+\bibitem{rust2004permeability}
+A.~C.~Rust, K.~V.~Cashman,
+Permeability of vesicular silicic magma: inertial and hysteresis effects,
+\textit{Earth and Planetary Science Letters} \textbf{228}(1-2) (2004) 93--107.
+
+\bibitem{giachetti2019bubble}
+T.~Giachetti, T.~Druitt, A.~Burgisser, et al.,
+Bubble Coalescence and Percolation Threshold in Expanding Rhyolitic Magma,
+\textit{Geochemistry, Geophysics, Geosystems} \textbf{20} (2019).
+
+\bibitem{heap2017permeability}
+M.~J.~Heap, A.~Kushnir, et al.,
+The permeability of fractured rocks in pressurised volcanic and geothermal
+systems,
+\textit{Scientific Reports} \textbf{7} (2017) 5688.
+
+\bibitem{jourde2013muon}
+K.~Jourde, D.~Gibert, J.~Marteau, et al.,
+Density muon radiography of La Soufrière of Guadeloupe volcano: comparison
+with geological, electrical resistivity and gravity data,
+\textit{Geophysical Journal International} \textbf{190}(2) (2013) 1008--1019.
+
+\end{thebibliography}
+
+\end{document}
