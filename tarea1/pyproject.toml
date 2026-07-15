@@ -1,0 +1,20 @@
+[project]
+name = "tarea1"
+version = "0.1.0"
+description = "Prácticas de programación - Métodos Numéricos Avanzados"
+authors = [
+    {name = "Erick"}
+]
+requires-python = "^3.10"
+dependencies = [
+    "numpy (<2.0)",
+    "jupyter (>=1.1.1,<2.0.0)",
+    "matplotlib (>=3.10.8,<4.0.0)",
+    "psutil (>=7.2.2,<8.0.0)",
+    "ipykernel (>=7.2.0,<8.0.0)"
+]
+
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"

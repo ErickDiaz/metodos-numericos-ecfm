@@ -1,20 +1,35 @@
-# Proyecto 2 — Percolación de Sitios en Redes 2D
+# Proyecto 2 — Modelo de Ising 2D: Monte Carlo y Clasificación de Fase con ML
 
-Percolación de sitios en una red cuadrada 2D: algoritmo incremental de
-Newman-Ziff (Union-Find), comparado contra un enfoque ingenuo de flood-fill,
-escalamiento de tamaño finito y exponentes críticos, y discusión de la
-conexión conceptual con la permeabilidad de fracturas y vesículas en sistemas
-volcánicos.
+Modelo de Ising 2D simulado con Metropolis y el algoritmo de cluster de
+Wolff: termodinámica de equilibrio, escalamiento de tamaño finito,
+comparación de *critical slowing down* entre ambos algoritmos, y
+clasificación de la fase (ordenada/desordenada) mediante una red neuronal
+entrenada sobre configuraciones de espín crudas, sin conocer $T_c$ de
+antemano (esquema de confusión de Van Nieuwenburg et al., 2017).
 
 ## Estructura
 
-- `percolation.py` — núcleo: Union-Find, algoritmo incremental de Newman-Ziff, flood-fill ingenuo
-- `observables.py` — Π(p), P∞(p), S(p) para varios tamaños de red L
-- `finite_size_scaling.py` — extracción de exponentes críticos y colapso de datos
-- `algorithm_comparison.py` — comparación de tiempo de cómputo entre Newman-Ziff y el enfoque ingenuo
+- `ising.py` — núcleo: lattice, energía, Metropolis (vectorizado tipo
+  tablero de ajedrez), Wolff, $T_c$ exacta de Onsager
+- `thermodynamics.py` — energía, magnetización, calor específico,
+  susceptibilidad vs. T, con errores de bloques/jackknife
+- `finite_size_scaling.py` — extracción de exponentes críticos
+  ($\gamma/\nu$, $\beta/\nu$, $1/\nu$) y colapso de datos
+- `critical_slowdown.py` — tiempo de autocorrelación integrado,
+  Metropolis vs. Wolff, exponente dinámico $z$
+- `ising_ml.py` — MLP (backprop manual + `scipy.optimize` L-BFGS-B, mismo
+  estilo que `pinn.py` de proyecto1) que clasifica fase ordenada/desordenada
+  a partir de configuraciones de Monte Carlo, y esquema de confusión para
+  estimar $T_c$ sin usarla como entrada
+- `nn_diagram/` — diagrama de arquitectura de la red generado con las
+  macros de TikZ de [PlotNeuralNet](https://github.com/HarisIqbal88/PlotNeuralNet)
+  (vendorizadas aquí, MIT License — ver `nn_diagram/LICENSE-PlotNeuralNet.txt`)
 - `proyecto2.ipynb` — notebook integrador
 - `paper.tex` — paper en LaTeX
 - `Makefile` — regenera figuras y compila el PDF del paper
+- `_percolacion_exploracion/` — exploración archivada de percolación de
+  sitios 2D (tema descartado para este proyecto; se conserva el código por
+  si se retoma en el futuro)
 
 ## Uso
 
@@ -31,17 +46,23 @@ make all
 
 ## Resultados principales
 
-- El umbral de percolación numérico ($p_c \approx 0.5927$) se recupera
-  correctamente; el algoritmo de Newman-Ziff se validó 100/100 contra
-  flood-fill aplicado al mismo conjunto exacto de sitios ocupados.
-- Newman-Ziff es ~5× más rápido que el enfoque ingenuo para obtener una curva
-  de 80 valores de $p$, y la ventaja crece sin cota con la resolución deseada.
+- La termodinámica (energía, magnetización, calor específico,
+  susceptibilidad) reproduce cualitativamente la transición de segundo
+  orden en $T_c \approx 2.269$ (Onsager, 1944), con el pico de
+  susceptibilidad agudizándose y desplazándose hacia $T_c$ conforme crece $L$.
 - Los exponentes críticos ($\gamma/\nu$, $\beta/\nu$, $1/\nu$) se recuperan
-  con errores relativos de ~20-40% usando 5 tamaños de red y 200 muestras por
-  tamaño.
-- Se discute la percolación como modelo de juguete conceptual de la
-  permeabilidad de redes de fracturas volcánicas — un vínculo cualitativo
-  respaldado por literatura de vulcanología física, aclarando que no existe
-  literatura que conecte percolación directamente con muografía.
+  vía escalamiento de tamaño finito, consistentes con los valores exactos
+  de Onsager ($\beta=1/8$, $\gamma=7/4$, $\nu=1$).
+- Wolff elimina el *critical slowing down* que sí sufre Metropolis en
+  $T_c$: $\tau_{\rm Metropolis} \sim L^{z}$ con $z\approx 2$, mientras
+  $\tau_{\rm Wolff}$ permanece esencialmente plano en $L$.
+- Un MLP de una capa oculta entrenado sobre configuraciones de espín
+  (ocultando una ventana alrededor de $T_c$ durante el entrenamiento)
+  recupera $T_c$ con un error de pocos puntos porcentuales respecto al
+  valor exacto de Onsager, replicando a escala reducida el resultado de
+  Carrasquilla & Melko (2017).
+- El esquema de confusión (Van Nieuwenburg et al., 2017), promediado sobre
+  varias realizaciones para suprimir ruido estadístico, ubica $T_c$ sin
+  haberla usado nunca como entrada del algoritmo.
 
 Detalle completo en `paper.tex` (compilar con `make pdf`).

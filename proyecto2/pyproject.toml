@@ -1,7 +1,7 @@
 [project]
 name = "proyecto2"
 version = "0.1.0"
-description = "Percolación de sitios 2D: algoritmo de Newman-Ziff, escalamiento de tamaño finito y permeabilidad volcánica"
+description = "Modelo de Ising 2D: Monte Carlo (Metropolis y Wolff), escalamiento de tamaño finito y clasificación de fase con redes neuronales"
 authors = [
     {name = "Erick Diaz"}
 ]

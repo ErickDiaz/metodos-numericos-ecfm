@@ -1,0 +1,243 @@
+\documentclass[12pt, a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{parskip}
+
+\geometry{margin=2.5cm}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!60!black,
+    urlcolor=blue!60!black,
+}
+
+\lstset{
+    language=Python,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue!70!black}\bfseries,
+    commentstyle=\color{gray},
+    stringstyle=\color{orange!80!black},
+    frame=single,
+    breaklines=true,
+    showstringspaces=false,
+}
+
+% --------------------------------------------------------------------------
+\title{%
+  \textbf{Prácticas de Programación}\\[4pt]
+  \large Métodos Numéricos Avanzados\\[2pt]
+  \normalsize Escuela de Ciencias Físicas y Matemáticas --- USAC
+}
+\author{Erick}
+\date{Guatemala, 2 de marzo de 2026}
+% --------------------------------------------------------------------------
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+% ==========================================================================
+\section{Introducción}
+
+Este informe presenta la solución a tres problemas adaptados del Proyecto
+Euler, implementados en Python dentro de un entorno virtual gestionado con
+\textbf{Poetry}.  Para cada problema se diseñó un algoritmo eficiente,
+se midieron el tiempo de cómputo y la memoria RAM mediante la clase
+\texttt{Profiler} (descrita en la Sección~\ref{sec:profiler}), y se
+graficó el comportamiento de ambas métricas en función del tamaño de
+entrada~$n$.
+
+% ==========================================================================
+\section{Herramienta de medición: clase \texttt{Profiler}}
+\label{sec:profiler}
+
+Se desarrolló el módulo \texttt{profiler.py} con la clase \texttt{Profiler},
+que encapsula la medición de rendimiento de cualquier función $f(n)$:
+
+\begin{itemize}
+  \item \textbf{Tiempo}: se usa \texttt{time.perf\_counter()} de alta
+        resolución.
+  \item \textbf{Memoria RAM}: se usa \texttt{tracemalloc} para obtener el
+        pico de memoria asignada durante la ejecución.
+  \item \textbf{Medición repetida}: el método
+        \texttt{measure\_all\_repeated(ns, runs)} ejecuta $f(n)$ un número
+        configurable de veces por cada valor de~$n$ y almacena la media y la
+        desviación estándar del tiempo.
+  \item \textbf{Comparación visual}: la función \texttt{plot\_comparison}
+        superpone las curvas de tiempo medio de varios algoritmos en una
+        sola gráfica, con banda sombreada de $\pm 1\sigma$.
+\end{itemize}
+
+% ==========================================================================
+\section{Problema 1 --- Múltiplos de 3 o 5}
+
+\subsection{Enunciado}
+Hallar la suma de todos los enteros positivos menores que~$n$ que sean
+múltiplos de~3 o de~5.
+
+\subsection{Algoritmo}
+Se aplica la \textbf{fórmula de Gauss} junto con el principio de
+\textbf{inclusión-exclusión}:
+
+\[
+  S(n) = \Sigma(3,n) + \Sigma(5,n) - \Sigma(15,n),
+\]
+
+donde la suma de los múltiplos de $k$ estrictamente menores que $n$ es
+
+\[
+  \Sigma(k,n) = k \cdot \frac{m(m+1)}{2}, \qquad m = \left\lfloor
+  \frac{n-1}{k} \right\rfloor.
+\]
+
+Complejidad: $\mathbf{O(1)}$ en tiempo y en memoria.
+
+\subsection{Resultados}
+
+\begin{table}[h!]
+\centering
+\caption{Suma de múltiplos de 3 o 5 para distintos valores de $n$.}
+\begin{tabular}{rrr}
+\toprule
+$n$ & Suma & Tiempo medio (s) \\
+\midrule
+100        & 2\,318               & $\approx 4 \times 10^{-6}$ \\
+1\,000     & 233\,168             & $\approx 6 \times 10^{-6}$ \\
+10\,000    & 23\,331\,668         & $\approx 6 \times 10^{-6}$ \\
+100\,000   & 2\,333\,316\,668     & $\approx 6 \times 10^{-6}$ \\
+1\,000\,000 & 233\,333\,166\,668 & $\approx 6 \times 10^{-6}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+El tiempo se mantiene \emph{constante} sin importar el valor de~$n$, lo
+que confirma la complejidad $O(1)$.
+
+% ==========================================================================
+\section{Problema 2 --- Números pares de Fibonacci}
+
+\subsection{Enunciado}
+Hallar la suma de los términos \emph{pares} de la secuencia de Fibonacci
+que sean menores que~$n$.
+
+\subsection{Algoritmo}
+Se observa que cada \emph{tercer} término de Fibonacci es par.  Esto
+permite definir una recurrencia directa sobre términos pares:
+
+\[
+  E_k = 4\,E_{k-1} + E_{k-2}, \qquad E_0 = 2,\quad E_1 = 8.
+\]
+
+Se itera esta recurrencia acumulando la suma hasta que $E_k \ge n$.
+Complejidad: $\mathbf{O(\log n)}$ (los términos crecen como $\phi^{3k}$,
+con $\phi$ la razón áurea).
+
+\subsection{Resultados}
+
+\begin{table}[h!]
+\centering
+\caption{Suma de Fibonacci pares para distintos valores de $n$.}
+\begin{tabular}{rrr}
+\toprule
+$n$ & Suma & Tiempo medio (s) \\
+\midrule
+100        & 44          & $\approx 1 \times 10^{-6}$ \\
+1\,000     & 798         & $\approx 3 \times 10^{-6}$ \\
+10\,000    & 3\,382      & $\approx 4 \times 10^{-6}$ \\
+100\,000   & 60\,696     & $\approx 6 \times 10^{-6}$ \\
+1\,000\,000 & 1\,089\,154 & $\approx 8 \times 10^{-6}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+El crecimiento es mínimo y logarítmico: aumentar $n$ en un factor de
+$10^3$ añade sólo pocas iteraciones adicionales.
+
+% ==========================================================================
+\section{Problema 3 --- Factor primo máximo}
+
+\subsection{Enunciado}
+Hallar el factor primo más grande de un número~$n$.
+
+\subsection{Algoritmo}
+Se usa \textbf{división de prueba optimizada}:
+\begin{enumerate}
+  \item Eliminar todos los factores~2.
+  \item Probar divisores impares $d = 3, 5, 7, \ldots$ mientras $d^2 \le n$.
+  \item Si al terminar $n > 1$, ese residuo es el factor primo máximo.
+\end{enumerate}
+
+Complejidad: $\mathbf{O(\sqrt{n})}$ en el peor caso (cuando $n$ es primo).
+
+\subsection{Resultados}
+
+\begin{table}[h!]
+\centering
+\caption{Factor primo máximo para valores seleccionados.}
+\begin{tabular}{rrr}
+\toprule
+$n$ & Factor primo máx. & Tiempo (s) \\
+\midrule
+13\,195             & 29       & $\approx 3 \times 10^{-6}$ \\
+123\,456\,789       & 3\,803   & $\approx 1.7 \times 10^{-3}$ \\
+9\,876\,543\,210    & 379\,721 & $\approx 2.0 \times 10^{-4}$ \\
+600\,851\,475\,143  & 6\,857   & $\approx 7.2 \times 10^{-4}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+El tiempo varía según la estructura del número: valores con factores
+primos pequeños se resuelven rápido (el bucle termina pronto), mientras
+que números con factores primos grandes cercanos a $\sqrt{n}$ toman más
+tiempo.
+
+% ==========================================================================
+\section{Comparación de algoritmos}
+
+Se ejecutaron los tres algoritmos \textbf{30 veces} para cada punto
+$n \in \{10^2, 5\times10^2, 10^3, \ldots, 10^7\}$ y se graficaron
+los tiempos medios en una figura combinada (escala lineal y logarítmica).
+
+Los resultados confirman las complejidades teóricas:
+
+\begin{itemize}
+  \item \textbf{P1} ($O(1)$): tiempo \emph{plano}, alrededor de
+        $6\,\mu\text{s}$ para todo~$n$.
+  \item \textbf{P2} ($O(\log n)$): crece muy lentamente; pasa de
+        $\approx 1\,\mu\text{s}$ a $\approx 9\,\mu\text{s}$ al aumentar
+        $n$ de $10^2$ a $10^7$.
+  \item \textbf{P3} ($O(\sqrt{n})$): en la escala logarítmica se aprecia
+        una pendiente positiva; no obstante, para el rango analizado
+        ($n \le 10^7$) los tiempos son del mismo orden de magnitud que P1 y P2
+        porque la mayoría de los valores de prueba tienen factores pequeños.
+        El comportamiento $O(\sqrt{n})$ se vuelve dominante para $n$ primo
+        o para enteros con factores primos grandes.
+\end{itemize}
+
+% ==========================================================================
+\section{Conclusiones}
+
+\begin{enumerate}
+  \item La fórmula de Gauss + inclusión-exclusión resuelve el Problema 1
+        en tiempo constante, lo que lo hace trivialmente escalable.
+  \item La recurrencia directa sobre términos pares de Fibonacci
+        ($O(\log n)$) es notablemente eficiente: incluso para
+        $n = 10^6$ apenas realiza 10 iteraciones.
+  \item La división de prueba $O(\sqrt{n})$ es suficiente para el rango
+        pedido ($n = 600\,851\,475\,143$), pero para números muy grandes
+        se requeriían métodos más avanzados (criba de Eratóstenes,
+        algoritmo de Pollard, etc.).
+  \item La clase \texttt{Profiler} demostró ser una herramienta reutilizable
+        y extensible para analizar el rendimiento de cualquier algoritmo
+        de un parámetro.
+\end{enumerate}
+
+\end{document}

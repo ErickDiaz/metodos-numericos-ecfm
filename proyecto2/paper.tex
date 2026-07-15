@@ -50,9 +50,9 @@
 \lstset{basicstyle=\ttfamily\small,breaklines=true}
 
 %% ── Metadatos ─────────────────────────────────────────────────────────────────
-\title{\large\bfseries Percolación de Sitios en Redes 2D:\\
-  Umbral Crítico, Escalamiento de Tamaño Finito\\
-  y el Algoritmo Incremental de Newman-Ziff}
+\title{\large\bfseries Modelo de Ising 2D:\\
+  Monte Carlo, Escalamiento de Tamaño Finito\\
+  y Clasificación de Fase con Redes Neuronales}
 
 \author{Erick Díaz\\[4pt]
   \small Escuela de Ciencias Físicas y Matemáticas, Programas de Maestría\\
@@ -68,32 +68,35 @@
 
 %% ── Abstract ──────────────────────────────────────────────────────────────────
 \begin{abstract}
-Se presenta un estudio computacional de la percolación de sitios en una red
-cuadrada 2D. Se implementan dos algoritmos para muestrear observables en
-función de la probabilidad de ocupación $p$: un enfoque ingenuo que
-regenera la red y reetiqueta clusters desde cero para cada $p$ mediante
-\textit{flood-fill}, y el algoritmo incremental de Newman y Ziff
-\citep{newman2000efficient}, que ocupa los $L^2$ sitios uno a la vez con una
-estructura Union-Find y obtiene la curva completa en función de $p$ en un
-solo barrido. Se valida numéricamente el umbral crítico
-$p_c \approx 0.5927$ \citep{newman2000efficient}, se extraen los exponentes
-críticos de escalamiento de tamaño finito ($\gamma/\nu$, $\beta/\nu$,
-$1/\nu$) y se comparan contra los valores exactos conocidos de la teoría de
-percolación 2D \citep{stauffer1994introduction}. El algoritmo de
-Newman-Ziff resulta varias veces más eficiente que el enfoque ingenuo
-($\sim 5\times$ para 80 valores de $p$, creciendo sin cota con la resolución
-deseada), ya que reutiliza un único barrido para todos los valores de $p$.
-Finalmente, se discute la
-percolación de sitios como modelo de juguete de la conectividad de redes de
-fracturas y vesículas en sistemas volcánicos, un vínculo cualitativo bien
-documentado en la literatura de vulcanología física
-\citep{klug1996permeability,rust2004permeability,giachetti2019bubble,heap2017permeability},
-relevante para el trabajo de tesis del autor sobre muografía volcánica.
+Se presenta un estudio computacional del modelo de Ising 2D combinando
+métodos de Monte Carlo tradicionales con un clasificador de fase basado en
+redes neuronales. Se implementan los algoritmos de Metropolis
+\citep{metropolis1953equation} y de cluster de Wolff
+\citep{wolff1989collective}, se caracteriza la termodinámica de equilibrio
+(energía, magnetización, calor específico, susceptibilidad) y se extraen
+los exponentes críticos vía escalamiento de tamaño finito, comparados
+contra los valores exactos de Onsager \citep{onsager1944crystal}. Se
+cuantifica el \emph{critical slowing down} de Metropolis en $T_c$
+($\tau \sim L^z$, $z \approx 1.7$) frente al comportamiento esencialmente
+plano de Wolff, consistente con la motivación original de los algoritmos de
+cluster. Adicionalmente, siguiendo a Carrasquilla y Melko
+\citep{carrasquilla2017machine}, se entrena un perceptrón multicapa (MLP)
+de una capa oculta —backpropagation manual optimizado con L-BFGS-B, sin
+frameworks de \textit{deep learning}— sobre configuraciones de espín
+crudas, ocultando durante el entrenamiento una ventana de temperaturas
+alrededor de $T_c$; el clasificador recupera $T_c$ con un error de pocos
+puntos porcentuales respecto al valor exacto. Finalmente, se implementa el
+\emph{esquema de confusión} de Van Nieuwenburg, Liu y Huber
+\citep{vannieuwenburg2017learning}, que ubica $T_c$ sin haberla usado nunca
+como entrada del algoritmo: promediado sobre varias realizaciones
+independientes para suprimir el ruido estadístico de las particiones más
+desbalanceadas, produce un pico robusto de precisión a pocos puntos
+porcentuales del valor exacto de Onsager.
 
 \medskip
-\noindent\textbf{Palabras clave:} percolación, umbral crítico, Union-Find,
-algoritmo de Newman-Ziff, escalamiento de tamaño finito, permeabilidad
-volcánica.
+\noindent\textbf{Palabras clave:} modelo de Ising, Monte Carlo, algoritmo
+de Wolff, escalamiento de tamaño finito, \emph{critical slowing down},
+aprendizaje automático, clasificación de fase, esquema de confusión.
 \end{abstract}
 
 \tableofcontents
@@ -104,360 +107,382 @@ volcánica.
 \label{sec:intro}
 %% ─────────────────────────────────────────────────────────────────────────────
 
-La teoría de percolación fue introducida por Broadbent y Hammersley
-\citep{broadbent1957percolation} como un marco distinto de la difusión
-clásica: en vez de estudiar cómo un fluido se mueve a través de un medio
-determinista, la percolación estudia cómo la \emph{aleatoriedad del medio
-mismo} determina si existe un camino conectado a través de él. Su ejemplo
-más simple, la percolación de sitios en una red regular, consiste en ocupar
-cada sitio de una red con probabilidad $p$ independiente y preguntar si
-existe un cluster de sitios ocupados que conecte un extremo de la red con el
-opuesto. Para $p$ menor que un umbral crítico $p_c$ solo existen clusters
-finitos; para $p > p_c$ emerge un cluster que abarca toda la red (el
-cluster ``percolante''). Esta transición es un ejemplo típico de
-transición de fase geométrica de segundo orden, con exponentes críticos
-universales que no dependen de los detalles microscópicos de la red
-\citep{stauffer1994introduction}.
+El modelo de Ising bidimensional es el sistema de prueba canónico de la
+mecánica estadística computacional: tiene solución analítica exacta
+\citep{onsager1944crystal}, exhibe una transición de fase continua no
+trivial, y su simulación mediante Monte Carlo plantea, en miniatura, casi
+todos los problemas centrales del muestreo estocástico de sistemas con
+muchos grados de libertad correlacionados. El algoritmo de Metropolis
+\citep{metropolis1953equation}, que actualiza un espín a la vez, sufre de
+\emph{critical slowing down} cerca de la temperatura crítica $T_c$: el
+tiempo de autocorrelación de la magnetización diverge como
+$\tau \sim \xi^z \sim L^z$ con $z \approx 2$, porque voltear espines
+individuales no puede reorganizar eficientemente los dominios de tamaño
+$\xi$ que se forman cerca de la transición. Wolff \citep{wolff1989collective},
+extendiendo la idea de Swendsen y Wang, propuso voltear clusters completos
+de espines alineados con una probabilidad de crecimiento calibrada
+exactamente para preservar el balance detallado, reduciendo drásticamente
+el exponente dinámico. Comparar ambos algoritmos en $T_c$ es, por tanto, la
+manera más directa de cuantificar el problema que los algoritmos de cluster
+resuelven.
 
-Computacionalmente, el problema central no es solo generar la red aleatoria
-sino \emph{identificar sus clusters conectados} de forma eficiente. El
-enfoque de libro de texto —generar una red a una $p$ fija y recorrerla con
-\textit{flood-fill} o \textit{breadth-first search} (BFS)— requiere repetir
-todo el trabajo de etiquetado para cada valor de $p$ que se quiera muestrear.
-Newman y Ziff \citep{newman2000efficient} propusieron un algoritmo
-incremental basado en la estructura de datos Union-Find que ocupa los sitios
-uno a la vez en un orden aleatorio, de modo que una sola ejecución produce
-la curva completa de cualquier observable en función de $p$ para
-\emph{todos} los valores de $p$ simultáneamente. Este es el mismo tipo de
-contraste que motivó comparar Metropolis contra el algoritmo de cluster de
-Wolff en el modelo de Ising: un método ingenuo de referencia frente a un
-algoritmo que explota la estructura incremental del problema para ganar
-eficiencia.
+Un desarrollo mucho más reciente conecta este mismo sistema con el
+aprendizaje automático. Carrasquilla y Melko
+\citep{carrasquilla2017machine} mostraron que una red neuronal simple,
+entrenada de forma supervisada sobre configuraciones de espín crudas
+etiquetadas únicamente por su fase física (ordenada o desordenada), aprende
+a distinguir ambas fases con alta precisión y recupera $T_c$ dentro del
+error esperado, sin que la red reciba explícitamente la magnetización ni
+ninguna otra cantidad termodinámica como entrada. Van Nieuwenburg, Liu y
+Huber \citep{vannieuwenburg2017learning} llevaron la idea un paso más
+lejos con el \emph{esquema de confusión}: en vez de etiquetar los datos con
+la fase física real, se etiquetan con una regla puramente arbitraria (una
+temperatura de corte candidata $T_{\rm label}$) y se mide qué tan bien un
+clasificador puede aprender esa partición arbitraria; el criterio de corte
+que resulta más fácil de aprender —el pico de precisión— coincide con la
+transición física real, revelando $T_c$ sin haberla usado nunca como
+entrada del algoritmo. Este trabajo reproduce, a escala reducida y con
+herramientas puramente numéricas (sin frameworks de \textit{deep
+learning}), ambos resultados.
 
-Un motivo adicional para estudiar percolación en este trabajo es su
-conexión, bien documentada en la literatura de vulcanología física, con la
-permeabilidad de redes de fracturas y vesículas en magmas y rocas
-volcánicas. Klug y Cashman \citep{klug1996permeability} mostraron que el
-estilo de una erupción —efusiva, si el gas logra escapar, o explosiva, si
-queda atrapado y fragmenta el magma— no depende de un umbral fijo de
-vesicularidad sino del desarrollo de conectividad tipo percolación entre
-burbujas de gas. Trabajos posteriores
-\citep{rust2004permeability,giachetti2019bubble} refinaron esta idea
-midiendo directamente el umbral de percolación de la conectividad de
-burbujas, y Heap et al.\ \citep{heap2017permeability} extendieron el
-concepto a la permeabilidad de redes de fracturas a escala de todo un
-edificio volcánico presurizado. Esta es precisamente la clase de
-heterogeneidad interna —conductos y zonas fracturadas conectadas o
-aisladas— que técnicas de imagen de densidad como la muografía volcánica
-buscan reconstruir \citep{jourde2013muon}, que es el tema de tesis del
-autor. El presente trabajo no pretende modelar un volcán específico, sino
-usar la percolación de sitios 2D como el ``modelo de juguete'' estadístico
-más simple de esa misma pregunta de conectividad.
-
-El objetivo de este trabajo es triple: (1)~implementar y validar el
-algoritmo incremental de Newman-Ziff contra un enfoque ingenuo de
-flood-fill; (2)~caracterizar la transición de percolación mediante sus
-observables estándar (probabilidad de percolación, parámetro de orden,
-tamaño medio de cluster) y extraer sus exponentes críticos vía
-escalamiento de tamaño finito; y (3)~discutir la interpretación física del
-modelo en el contexto de permeabilidad volcánica.
+El objetivo de este trabajo es cuádruple: (1)~caracterizar la termodinámica
+de equilibrio del modelo de Ising 2D y extraer sus exponentes críticos vía
+escalamiento de tamaño finito; (2)~cuantificar el \emph{critical slowing
+down} de Metropolis frente a Wolff en $T_c$; (3)~entrenar un clasificador
+de fase sobre configuraciones de espín crudas y evaluar si generaliza
+correctamente en una ventana crítica que nunca vio durante el
+entrenamiento; y (4)~implementar el esquema de confusión para estimar
+$T_c$ sin proporcionársela nunca al algoritmo.
 
 %% ─────────────────────────────────────────────────────────────────────────────
 \section{Modelo}
 \label{sec:modelo}
 %% ─────────────────────────────────────────────────────────────────────────────
 
-\subsection{Percolación de sitios}
+\subsection{Modelo de Ising 2D}
 
-Sobre una red cuadrada $L \times L$ con condiciones de frontera abiertas,
-cada uno de los $N = L^2$ sitios se ocupa independientemente con
-probabilidad $p$. Dos sitios ocupados están conectados si son vecinos más
-cercanos (4 vecinos por sitio). Un \emph{cluster} es una componente conexa
-maximal de sitios ocupados. Se dice que el sistema \emph{percola} si existe
-un cluster que conecta la fila superior con la fila inferior de la red.
-
-Los observables estándar son:
-\begin{align}
-  \Pi(p, L) &= \Pr[\text{existe un cluster percolante}], \label{eq:pi}\\
-  P_\infty(p, L) &= \frac{\langle s_{\max}\rangle}{N}, \label{eq:pinf}\\
-  S(p, L) &= \frac{\sum_s{}' s^2 \, n_s(p)}{\sum_s{}' s \, n_s(p)}
-    = \frac{\langle \sum_s{}' s^2 n_s\rangle}{\langle \sum_s{}' s\, n_s\rangle},
-  \label{eq:S}
-\end{align}
-donde $s_{\max}$ es el tamaño del cluster más grande, $n_s(p)$ es el número
-de clusters de tamaño $s$, y la prima indica que se excluye el cluster más
-grande de la suma (análogo a excluir el cluster percolante al calcular una
-susceptibilidad). $P_\infty$ es el parámetro de orden de la transición y
-$S(p)$ es el análogo de una susceptibilidad: diverge (en el límite
-termodinámico) en $p_c$.
-
-En el límite $L \to \infty$, cerca de $p_c$:
+Sobre una red cuadrada $L\times L$ con condiciones de frontera periódicas,
+cada sitio tiene un espín $s_i \in \{-1,+1\}$ y el hamiltoniano es
 \begin{equation}
-  P_\infty(p) \sim (p - p_c)^{\beta}, \qquad
-  S(p) \sim |p - p_c|^{-\gamma}, \qquad p > p_c,
-  \label{eq:exponentes}
+  H = -J \sum_{\langle ij \rangle} s_i s_j,
+  \label{eq:hamiltonian}
 \end{equation}
-con exponentes críticos universales exactos en 2D
-\citep{stauffer1994introduction}:
+donde la suma es sobre pares de primeros vecinos y se toma $J = k_B = 1$.
+Los observables de interés son la energía y magnetización por espín,
 \begin{equation}
-  \beta = \frac{5}{36} \approx 0.139, \qquad
-  \gamma = \frac{43}{18} \approx 2.389, \qquad
-  \nu = \frac{4}{3} \approx 1.333,
-  \label{eq:exponentes_exactos}
+  e = \frac{\langle E \rangle}{N}, \qquad
+  m = \frac{\langle |M| \rangle}{N}, \qquad N = L^2,
 \end{equation}
-donde $\nu$ gobierna la divergencia de la longitud de correlación,
-$\xi \sim |p-p_c|^{-\nu}$.
-
-\subsection{Umbral crítico}
-
-A diferencia de la percolación de enlaces en la red cuadrada, donde la
-autodualidad de la red permite una demostración rigurosa de que
-$p_c^{\text{enlace}} = 1/2$ \citep{kesten1980critical}, la percolación de
-\emph{sitios} en la red cuadrada no tiene un valor crítico exacto conocido
-analíticamente. El valor numérico aceptado, obtenido con un algoritmo de
-Monte Carlo de alta precisión, es
+y las respuestas termodinámicas —calor específico y susceptibilidad
+magnética—,
 \begin{equation}
-  p_c^{\text{sitio}} = 0.59274621(13)
-  \label{eq:pc}
+  c = \frac{N}{T^2}\left(\langle e^2\rangle - \langle e\rangle^2\right),
+  \qquad
+  \chi = \frac{N}{T}\left(\langle m^2\rangle - \langle |m|\rangle^2\right).
+  \label{eq:c_chi}
 \end{equation}
-\citep{newman2000efficient}, que se usa en este trabajo como referencia
-para validar las simulaciones.
+Onsager \citep{onsager1944crystal} resolvió el modelo exactamente en el
+límite termodinámico, dando la temperatura crítica y los exponentes
+críticos exactos en 2D:
+\begin{equation}
+  T_c = \frac{2}{\ln(1+\sqrt2)} \approx 2.269185,
+  \qquad
+  \beta = \frac18, \quad \gamma = \frac74, \quad \nu = 1.
+  \label{eq:onsager}
+\end{equation}
 
-\subsection{Interpretación física: permeabilidad de fracturas volcánicas}
-\label{sec:interpretacion}
+\subsection{Metropolis y Wolff}
 
-En el contexto de un edificio volcánico, los ``sitios ocupados'' de este
-modelo de juguete pueden interpretarse como segmentos de fractura,
-vesículas conectadas o zonas de alta permeabilidad dentro de la roca o el
-magma, y $p$ como la fracción de la roca que estas ocupan. Klug y Cashman
-\citep{klug1996permeability} argumentan que el estilo eruptivo depende de si
-esta red alcanza o no un umbral de conectividad de percolación: por debajo
-del umbral, el gas queda atrapado en vesículas aisladas y su expansión
-puede fragmentar el magma explosivamente; por encima, existe una vía
-percolante que permite que el gas escape (desgasificación pasiva),
-favoreciendo una erupción efusiva. Heap et al.\ \citep{heap2017permeability}
-extienden esta lógica de conectividad a la escala de fracturas de todo el
-edificio volcánico presurizado. Es importante ser explícito sobre el
-alcance de esta analogía: no existe, hasta donde se pudo determinar, una
-conexión directa publicada entre teoría de percolación y muografía
-volcánica; el vínculo aquí es conceptual —ambas técnicas tratan, desde
-ángulos distintos (estadístico uno, de imagen geofísica el otro), la misma
-pregunta de conectividad y heterogeneidad interna de un volcán— y se
-plantea como motivación, no como resultado establecido en la literatura.
+El algoritmo de Metropolis \citep{metropolis1953equation} propone voltear
+un espín a la vez y acepta el cambio con probabilidad
+$\min(1, e^{-\Delta E/T})$. Este trabajo usa una versión vectorizada tipo
+tablero de ajedrez: como los cuatro vecinos de cualquier sitio pertenecen a
+la subred de color opuesto, todos los sitios de un mismo color pueden
+evaluarse y voltearse simultáneamente con la subred contraria fija.
+
+El algoritmo de Wolff \citep{wolff1989collective} en cambio elige un sitio
+semilla al azar y hace crecer un cluster de espines vecinos alineados,
+agregando cada vecino con probabilidad
+\begin{equation}
+  p_{\rm add} = 1 - e^{-2J/T},
+  \label{eq:wolff_padd}
+\end{equation}
+y voltea el cluster completo de una vez. Esta probabilidad está calibrada
+exactamente para satisfacer balance detallado, de modo que el algoritmo
+sigue siendo un muestreo válido de la distribución de Boltzmann pese a
+actualizar muchos espines simultáneamente.
+
+\subsection{Clasificación de fase con una red neuronal}
+\label{sec:modelo_ml}
+
+Siguiendo a Carrasquilla y Melko \citep{carrasquilla2017machine}, se plantea
+la detección de la transición de fase como un problema de clasificación
+binaria supervisada: dada una configuración de espines cruda
+$\mathbf{x} \in \{-1,+1\}^{L^2}$ (aplanada, sin ningún preprocesamiento
+físico como la magnetización), predecir si fue muestreada en la fase
+ordenada ($T<T_c$) o desordenada ($T>T_c$). La red nunca recibe $m$, $e$ ni
+ninguna otra cantidad termodinámica como entrada — solo los espines
+crudos. Un aspecto central del experimento, siguiendo el diseño original de
+Carrasquilla y Melko, es \textbf{ocultar durante el entrenamiento una
+ventana de temperaturas alrededor de $T_c$}: si la red generaliza
+correctamente en esa región nunca vista, es evidencia de que aprendió algo
+más parecido a un parámetro de orden que a una simple memorización.
+
+El esquema de confusión \citep{vannieuwenburg2017learning} invierte la
+pregunta: en vez de usar la fase física real como etiqueta, se elige una
+temperatura de corte arbitraria $T_{\rm label}$ y se etiqueta \emph{todo}
+el dataset por el criterio $T < T_{\rm label}$, sin importar si eso
+corresponde a la física real. Se entrena un clasificador con esa etiqueta
+arbitraria y se mide su precisión en un conjunto de prueba separado, bajo
+la misma regla arbitraria. Lejos de $T_c$, esta partición es trivial en dos
+sentidos: por un lado, casi todas las configuraciones caen del mismo lado
+del corte (hay muy poco que aprender); por otro, ambos lados del corte
+son físicamente parecidos entre sí (ambos ordenados, o ambos
+desordenados), así que aunque el corte esté balanceado, no hay ninguna
+diferencia física real que la red pueda explotar para separar las clases.
+Solo cuando $T_{\rm label}$ coincide con la transición física real, el
+corte separa dos poblaciones genuinamente distintas (ordenada vs.
+desordenada), y el clasificador puede aprender la partición con alta
+precisión. El pico de precisión en función de $T_{\rm label}$ ubica,
+entonces, $T_c$ sin que el algoritmo la haya usado nunca como entrada.
 
 %% ─────────────────────────────────────────────────────────────────────────────
 \section{Métodos Numéricos}
 \label{sec:metodos}
 %% ─────────────────────────────────────────────────────────────────────────────
 
-\subsection{Union-Find}
+\subsection{Estimadores con barras de error}
 
-Ambos algoritmos usados en este trabajo dependen de una estructura
-Union-Find (conjuntos disjuntos) con las optimizaciones estándar de unión
-por tamaño y compresión de camino, que da un costo amortizado
-$\mathcal{O}(\alpha(N))$ por operación, con $\alpha$ la función inversa de
-Ackermann (esencialmente constante en la práctica).
+Los observables termodinámicos (ec.~\ref{eq:c_chi}) se estiman con barras
+de error por bloques (energía, magnetización) y por jackknife de bloques
+(calor específico y susceptibilidad, al ser funciones no lineales de los
+datos), dividiendo cada cadena de Metropolis en 20 bloques.
 
-\subsection{Enfoque ingenuo (flood-fill por cada $p$)}
+\subsection{Tiempo de autocorrelación integrado}
 
-Para cada valor de $p$ a muestrear, se genera una red $L\times L$ nueva
-(cada sitio ocupado independientemente con probabilidad $p$) y se
-etiquetan sus clusters desde cero recorriendo la red con una búsqueda en
-profundidad (\textit{flood-fill}): se visita cada sitio ocupado no
-etiquetado y se expande su cluster a los vecinos ocupados no visitados.
-Este método es exacto pero, si se quieren $M$ valores de $p$ con $K$
-muestras cada uno, requiere $M \times K$ relabelados completos e
-independientes de la red — todo el trabajo de un valor de $p$ se descarta
-al pasar al siguiente.
-
-\subsection{Algoritmo incremental de Newman-Ziff}
-
-El algoritmo de Newman y Ziff \citep{newman2000efficient} explota que las
-configuraciones de percolación para $p$ creciente están anidadas: si se
-ocupan los $N$ sitios uno a la vez en un orden aleatorio (una permutación
-uniforme de los $N$ sitios), el estado de la red tras ocupar $n$ sitios es
-exactamente una muestra de percolación de sitios en el ensamble
-microcanónico con $p = n/N$. Ocupar un sitio nuevo solo requiere revisar
-sus hasta 4 vecinos ya ocupados y unir sus clusters con Union-Find,
-actualizando en $\mathcal{O}(1)$ amortizado el tamaño del cluster más
-grande y la suma de cuadrados de tamaños de cluster (necesaria para
-$S(p)$, ec.~\eqref{eq:S}). De este modo, \textbf{un solo barrido de $N$
-pasos produce la curva completa de cualquier observable para los $N+1$
-valores posibles de $p$}, en lugar de requerir una simulación independiente
-por cada $p$.
-
-Para detectar percolación borde-a-borde en $\mathcal{O}(1)$ por paso, se
-agregan dos sitios ``fantasma'' (TOP y BOTTOM) conectados a la fila
-superior e inferior respectivamente; existe un cluster percolante si y solo
-si \texttt{find(TOP) == find(BOTTOM)}. Un detalle de implementación no
-trivial: usar la \emph{misma} estructura Union-Find para los sitios
-fantasma y para las estadísticas de tamaño de cluster introduce un sesgo,
-porque el nodo fantasma fusiona artificialmente clusters que solo tocan el
-mismo borde pero que \emph{no} están conectados entre sí por ningún camino
-físico, inflando el tamaño de cluster reportado. Este trabajo usa dos
-estructuras Union-Find en paralelo: una únicamente con los $N$ sitios
-físicos para las estadísticas de tamaño, y otra con los sitios fantasma
-exclusivamente para la detección de percolación. La corrección se validó
-comparando, para múltiples semillas aleatorias y valores intermedios de
-$n$, el tamaño del cluster mayor y la suma de cuadrados obtenidos por el
-algoritmo incremental contra flood-fill aplicado al mismo conjunto exacto
-de sitios ocupados, verificando coincidencia exacta en 100/100 casos de
-prueba.
+Para comparar el costo real de Metropolis y Wolff en $T_c$ se mide el
+tiempo de autocorrelación integrado de la magnetización,
+\begin{equation}
+  \tau_{\rm int} = \frac12 + \sum_{t=1}^{\infty} \rho(t),
+  \label{eq:tau_int}
+\end{equation}
+truncando la suma con la ventana autoconsistente de Sokal
+\citep{sokal1997monte}: se acumula la suma hasta el menor $M$ tal que
+$M \geq c\,\tau(M)$ (se usa $c=5$), balanceando sesgo y varianza de la
+estimación. $\tau_{\rm int}$ se reporta en unidades de paso Monte Carlo del
+propio algoritmo (un barrido completo para Metropolis, un cluster volteado
+para Wolff), ya que ambos algoritmos actualizan cantidades muy distintas de
+espines por paso.
 
 \subsection{Escalamiento de tamaño finito}
 
-Para extraer los exponentes críticos, se corrió el algoritmo de Newman-Ziff
-para $L \in \{8, 16, 32, 64, 128\}$, promediando 200 realizaciones
-independientes por tamaño. Se ubicó el máximo $S_{\max}(L)$ mediante
-interpolación cuadrática alrededor del pico discreto, y se ajustaron
-relaciones log-log:
+Se extraen los exponentes críticos ajustando, para $L\in\{8,12,16,24,32\}$,
+las relaciones de escalamiento
 \begin{equation}
-  S_{\max}(L) \sim L^{\gamma/\nu}, \qquad
-  P_\infty(p_c, L) \sim L^{-\beta/\nu}, \qquad
-  |p^*(L) - p_c| \sim L^{-1/\nu},
+  \chi_{\max}(L) \sim L^{\gamma/\nu}, \qquad
+  m(T_c, L) \sim L^{-\beta/\nu}, \qquad
+  |T^*(L) - T_c| \sim L^{-1/\nu},
   \label{eq:fss_fits}
 \end{equation}
-donde $p^*(L)$ es la ubicación del pico de $S(p,L)$ (la temperatura
-pseudo-crítica a tamaño finito). Adicionalmente se verificó el colapso de
-datos $P_\infty L^{\beta/\nu}$ vs.\ $(p-p_c)L^{1/\nu}$ usando los
-exponentes exactos de la ec.~\eqref{eq:exponentes_exactos}.
+donde $T^*(L)$ es la temperatura del pico de $\chi(T,L)$ (localizado por
+interpolación cuadrática alrededor del máximo discreto), y se verifica el
+colapso de datos $m\,L^{\beta/\nu}$ vs.\ $(T-T_c)L^{1/\nu}$ usando los
+exponentes exactos de Onsager (ec.~\ref{eq:onsager}).
+
+\subsection{Arquitectura y entrenamiento del clasificador}
+\label{sec:metodos_ml}
+
+El clasificador es un perceptrón multicapa de una sola capa oculta: la
+configuración aplanada $\mathbf{x}\in\mathbb{R}^{L^2}$ pasa por una capa
+densa de $h=100$ unidades con activación $\tanh$, seguida de una única
+neurona de salida sigmoide que estima $p_\theta(\text{ordenado}\mid
+\mathbf{x})$. La Figura~\ref{fig:arquitectura} ilustra la arquitectura.
+Todo el modelo —incluyendo el gradiente exacto de la entropía cruzada
+binaria respecto a los pesos— se implementa con backpropagation manual en
+NumPy puro y se entrena con el optimizador L-BFGS-B de
+\texttt{scipy.optimize}, el mismo enfoque que \texttt{pinn.py} de proyecto1,
+sin recurrir a PyTorch ni TensorFlow.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\textwidth]{nn_architecture.png}
+  \caption{Arquitectura del clasificador de fase: configuración de espines
+    $L\times L$ aplanada $\to$ capa densa de $h=100$ unidades ($\tanh$)
+    $\to$ neurona de salida sigmoide $p_\theta(\text{ordenado})$. Diagrama
+    generado con las macros de TikZ de PlotNeuralNet
+    \citep{iqbal2018plotneuralnet}.}
+  \label{fig:arquitectura}
+\end{figure}
+
+Para cada tamaño de red $L\in\{16,24,32\}$ se generan $80$ configuraciones
+de Monte Carlo por cada una de $15$ temperaturas equiespaciadas en
+$[1.6,3.0]$ (termalización de $300$ barridos, una muestra cada $10$
+barridos adicionales para reducir la autocorrelación entre muestras
+consecutivas). El conjunto de entrenamiento excluye explícitamente la
+ventana $|T-T_c|<0.15$; el conjunto de prueba usa todas las temperaturas,
+incluida esa ventana oculta. La temperatura de cruce
+$p_\theta(\text{ordenado})=0.5$, promediada sobre las muestras de cada
+$T$, se toma como la estimación de $T_c$ del clasificador.
+
+\subsection{Esquema de confusión}
+
+Para el esquema de confusión (Sección~\ref{sec:modelo_ml}) se usa un
+clasificador lineal simple (regresión logística sobre los espines crudos,
+es decir, el mismo MLP sin capa oculta) por razones de costo computacional,
+ya que debe reentrenarse para cada temperatura de corte candidata
+$T_{\rm label}$. Como una partición muy desbalanceada (casi toda la
+muestra de un lado del corte) ya alcanza una precisión alta por pura
+trivialidad, se reporta la precisión de prueba \emph{menos} la línea base
+trivial (la precisión de simplemente predecir siempre la clase
+mayoritaria); el pico de esta cantidad, no el de la precisión cruda, es el
+que debe coincidir con $T_c$. Esta línea base trivial es especialmente
+ruidosa cuando $T_{\rm label}$ está cerca de los extremos del rango de
+temperaturas muestreadas (una clase tiene muy pocas muestras de prueba), lo
+que puede producir picos espurios de una sola realización; para
+suprimir ese ruido, la curva final se promedia sobre $5$ realizaciones
+independientes (Monte Carlo y partición entrenamiento/prueba
+regeneradas en cada una), reportando también el error estándar de la
+media.
 
 %% ─────────────────────────────────────────────────────────────────────────────
 \section{Resultados y Discusión}
 \label{sec:resultados}
 %% ─────────────────────────────────────────────────────────────────────────────
 
-\subsection{Observables en función de $p$}
+\subsection{Termodinámica de equilibrio}
 
-La Figura~\ref{fig:observables} muestra $\Pi(p)$, $P_\infty(p)$ y $S(p)$
-para $L \in \{16, 32, 64, 128\}$. Los tres observables muestran el
-comportamiento esperado de una transición de fase de segundo orden: la
-probabilidad de percolación $\Pi(p)$ se agudiza en un escalón cada vez más
-pronunciado alrededor de $p_c \approx 0.593$ conforme $L$ crece; el
-parámetro de orden $P_\infty(p)$ es aproximadamente cero para $p < p_c$ y
-crece continuamente para $p > p_c$, con todas las curvas de distintos $L$
-cruzándose muy cerca de $p_c$ (comportamiento característico de una
-transición continua); y $S(p)$ desarrolla un pico cada vez más alto y
-estrecho en $p_c$, consistente con la divergencia de la susceptibilidad en
-el límite termodinámico.
+La Figura~\ref{fig:thermo} muestra energía, magnetización, calor específico
+y susceptibilidad en función de $T$ para $L\in\{8,16,24\}$. Los cuatro
+observables muestran el comportamiento esperado de una transición continua:
+la magnetización cae de $\approx 1$ a valores pequeños alrededor de $T_c$,
+cayendo más abruptamente conforme $L$ crece; el calor específico y la
+susceptibilidad desarrollan picos que se agudizan y se acercan a $T_c$ al
+aumentar $L$, consistente con la divergencia esperada en el límite
+termodinámico.
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=\textwidth]{observables.png}
-  \caption{Observables de percolación de sitios en función de $p$, para
-    $L \in \{16, 32, 64, 128\}$ (200 realizaciones por tamaño, algoritmo de
-    Newman-Ziff). La línea vertical marca $p_c = 0.59274621$
-    \citep{newman2000efficient}. (a)~Probabilidad de percolación borde a
-    borde. (b)~Parámetro de orden $P_\infty(p)$. (c)~Tamaño medio de
-    cluster finito $S(p)$.}
-  \label{fig:observables}
+  \includegraphics[width=\textwidth]{thermodynamics.png}
+  \caption{Observables termodinámicos del modelo de Ising 2D (Metropolis),
+    para $L\in\{8,16,24\}$. La línea vertical marca $T_c=2.269185$
+    \citep{onsager1944crystal}.}
+  \label{fig:thermo}
 \end{figure}
 
-\subsection{Escalamiento de tamaño finito y exponentes críticos}
+\subsection{Escalamiento de tamaño finito}
 
-La Figura~\ref{fig:fss} muestra los ajustes de escalamiento de tamaño
-finito. La Tabla~\ref{tab:exponentes} resume los exponentes estimados
-comparados contra los valores exactos.
+La Figura~\ref{fig:fss} y la Tabla~\ref{tab:exponentes} resumen los
+exponentes críticos extraídos vía escalamiento de tamaño finito, para
+$L\in\{8,12,16,24,32\}$.
 
 \begin{table}[H]
   \centering
   \caption{Exponentes críticos estimados vía escalamiento de tamaño finito
-    ($L=8,16,32,64,128$) comparados contra los valores exactos de la
-    percolación de sitios 2D \citep{stauffer1994introduction}.}
+    comparados contra los valores exactos de Onsager
+    \citep{onsager1944crystal}.}
   \label{tab:exponentes}
   \begin{tabular}{lccc}
     \toprule
     Cantidad & Estimado & Exacto & Error relativo \\
     \midrule
-    $\gamma/\nu$ & 1.42 & 1.79 & $\sim 21\%$ \\
-    $\beta/\nu$  & 0.14 & 0.10 & $\sim 33\%$ \\
-    $1/\nu$      & 1.03 & 0.75 & $\sim 38\%$ \\
+    $\gamma/\nu$ & 1.854 & 1.750 & $\sim 6\%$ \\
+    $\beta/\nu$  & 0.081 & 0.125 & $\sim 35\%$ \\
+    $1/\nu$      & 1.040 & 1.000 & $\sim 4\%$ \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-Los tres exponentes muestran errores relativos de entre $\sim 20\%$ y
-$\sim 40\%$ respecto al valor exacto, con apenas 5 tamaños de red y 200
-muestras por tamaño. Esto es consistente con lo esperado para una estimación
-de escalamiento de tamaño finito con estadística modesta y tamaños de red
-pequeños ($L \leq 128$), donde las correcciones de escalamiento subdominantes
-no son despreciables; una estimación más precisa requeriría promediar más
-muestras y extender el rango de $L$. El colapso de datos (panel c de la
-Figura~\ref{fig:fss}),
-restringido a la región crítica $|(p-p_c)L^{1/\nu}| < 6$ usando los
-exponentes \emph{exactos} de la ec.~\eqref{eq:exponentes_exactos} (sin
-ajuste), muestra que las curvas de $P_\infty L^{\beta/\nu}$ para los cinco
-tamaños colapsan razonablemente sobre una única curva maestra cerca de la
-transición, con desviaciones crecientes hacia los extremos —esperadas para
-tamaños de red modestos, donde las correcciones de escalamiento
-subdominantes no son despreciables.
-
 \begin{figure}[H]
   \centering
   \includegraphics[width=\textwidth]{finite_size_scaling.png}
-  \caption{Escalamiento de tamaño finito de la percolación de sitios 2D.
-    (a)~$S_{\max}(L) \sim L^{\gamma/\nu}$. (b)~$P_\infty(p_c,L) \sim
-    L^{-\beta/\nu}$. (c)~Colapso de datos con los exponentes exactos
-    $\beta=5/36$, $\nu=4/3$, en la región crítica.}
+  \caption{Escalamiento de tamaño finito del modelo de Ising 2D.
+    (a)~$\chi_{\max}(L)\sim L^{\gamma/\nu}$. (b)~$m(T_c,L)\sim
+    L^{-\beta/\nu}$. (c)~Colapso de datos con los exponentes exactos de
+    Onsager $\beta=1/8$, $\nu=1$.}
   \label{fig:fss}
 \end{figure}
 
-\subsection{Comparación algorítmica: ingenuo vs.\ Newman-Ziff}
+Los exponentes $\gamma/\nu$ y $1/\nu$ se recuperan con errores de
+$\sim 4$--$6\%$; $\beta/\nu$ tiene un error considerablemente mayor
+($\sim 35\%$), consistente con que $m(T_c,L)$ es la cantidad más sensible
+a correcciones de escalamiento subdominantes y a la precisión con la que
+se ubica $T_c$ dentro de la malla discreta de temperaturas muestreadas —
+con solo 5 tamaños de red y estadística modesta, este nivel de error es
+esperable. El colapso de datos (panel c) confirma cualitativamente la
+universalidad de la transición: las curvas de los cinco tamaños colapsan
+razonablemente sobre una única curva maestra cerca de $T_c$, con
+desviaciones crecientes en los extremos, típicas de tamaños de red
+modestos.
 
-La Figura~\ref{fig:algoritmos} compara el tiempo de cómputo de ambos
-algoritmos al solicitar curvas con un número creciente de valores de $p$,
-para $L=48$. El tiempo del algoritmo ingenuo crece linealmente con el
-número de valores de $p$ solicitados, ya que cada uno requiere relabelar
-la red completa desde cero; el tiempo de Newman-Ziff permanece
-esencialmente constante, porque un único barrido produce la curva completa
-para los $N+1$ valores posibles de $p$ simultáneamente. Con 80 valores de
-$p$ y 50 muestras cada uno, el algoritmo ingenuo tarda $\sim 7.8$~s frente
-a $\sim 1.6$~s de Newman-Ziff (panel b), una ganancia de $\sim 5\times$ que
-sigue creciendo con el número de valores de $p$ requeridos —y que sería
-aún mayor si se pidiera la resolución completa de $N+1$ puntos que
-Newman-Ziff entrega sin costo adicional. El panel derecho confirma que
-ambos algoritmos coinciden dentro del error estadístico esperado, con la
-mayor dispersión relativa cerca de $p_c$ (donde la varianza de
-$P_\infty$ es intrínsecamente mayor).
+\subsection{Critical slowing down: Metropolis vs. Wolff}
+
+La Figura~\ref{fig:slowdown} compara $\tau_{\rm int}$ en $T_c$ para ambos
+algoritmos, en función de $L$. Metropolis muestra un crecimiento claro
+$\tau \sim L^{z}$ con $z \approx 1.71$ —del orden de lo esperado en la
+literatura ($z\approx 2.1$--$2.2$; la subestimación es consistente con el
+rango modesto de $L$ y la longitud finita de las cadenas usadas—, mientras
+que $\tau_{\rm Wolff}$ permanece en el piso de resolución
+($\tau=0.5$, el mínimo teórico para un proceso sin memoria) para todos los
+tamaños de red probados, sin que se pueda resolver su exponente dinámico
+con esta estadística. Esto es, en sí mismo, el resultado cualitativo
+esperado: Wolff decorrelaciona la magnetización en, esencialmente, un solo
+paso de su propio algoritmo, sin importar $L$, exactamente el problema que
+fue diseñado para resolver.
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=\textwidth]{algorithm_comparison.png}
-  \caption{Comparación entre el enfoque ingenuo (flood-fill independiente
-    por cada $p$) y el algoritmo incremental de Newman-Ziff, para $L=48$.
-    (a)~Tiempo de cómputo vs.\ número de valores de $p$ solicitados: lineal
-    para el método ingenuo, esencialmente constante para Newman-Ziff.
-    (b)~Verificación de que ambos algoritmos producen el mismo
-    $P_\infty(p)$.}
-  \label{fig:algoritmos}
+  \includegraphics[width=0.7\textwidth]{critical_slowdown.png}
+  \caption{Tiempo de autocorrelación integrado en $T_c$, Metropolis vs.
+    Wolff, en función de $L$ (escala log-log). Wolff permanece en el piso
+    de resolución $\tau=0.5$ para todos los $L$ probados.}
+  \label{fig:slowdown}
 \end{figure}
 
-\subsection{Relación con la permeabilidad volcánica}
+\subsection{Clasificación de fase y esquema de confusión}
 
-Como se discutió en la Sección~\ref{sec:interpretacion}, el mecanismo
-cualitativo de este modelo de juguete reproduce el mismo tipo de umbral de
-conectividad que controla si el gas atrapado en un magma en ascenso escapa
-(erupción efusiva) o queda confinado y fragmenta el magma (erupción
-explosiva) \citep{klug1996permeability,rust2004permeability}. La
-Figura~\ref{fig:observables} ilustra este mecanismo: para $p$
-apenas por debajo del umbral, prácticamente todo el sistema consiste en
-clusters finitos y aislados (gas atrapado); cruzando el umbral, emerge
-abruptamente una vía conectada de un extremo a otro del sistema
-(desgasificación posible). Es importante notar que esta correspondencia es
-solo cualitativa: el valor numérico $p_c\approx 0.593$ obtenido aquí
-corresponde a percolación de sitios en una red cuadrada 2D, y no es
-comparable directamente con los umbrales de vesicularidad medidos en magmas
-reales ($\sim 30$--$40\%$, típicamente interpretados con percolación
-continua en 3D, una clase de universalidad distinta). La transición se
-vuelve más abrupta conforme
-crece el tamaño del sistema (Figura~\ref{fig:observables}a), lo cual es
-consistente con observaciones de que pequeños cambios en la conectividad
-de la red de vesículas o fracturas pueden producir cambios abruptos en el
-estilo eruptivo \citep{klug1996permeability,heap2017permeability}. Este
-trabajo no reconstruye una red de fracturas real ni compara contra datos de
-muografía; establece únicamente el modelo estadístico más simple sobre el
-cual se podría, en trabajo futuro, calibrar un umbral de percolación
-efectivo y compararlo con mapas de opacidad reconstruidos por muografía.
+La Figura~\ref{fig:ml} resume los dos experimentos de aprendizaje
+automático. El panel izquierdo muestra la salida del clasificador
+$p_\theta(\text{ordenado})$ en función de $T$ para $L\in\{16,24,32\}$,
+entrenado ocultando la ventana $|T-T_c|<0.15$: la red generaliza
+correctamente en esa región nunca vista durante el entrenamiento,
+produciendo una transición sigmoide que se agudiza al crecer $L$ —el mismo
+efecto de tamaño finito que muestran los observables termodinámicos
+tradicionales—. La temperatura de cruce $p_\theta=0.5$ estima $T_c$ con un
+error de $2.7\%$ ($L=16$), $4.1\%$ ($L=24$) y $5.2\%$ ($L=32$) respecto al
+valor exacto de Onsager. Que el error no disminuya monótonamente con $L$
+—lo opuesto de lo esperado si el efecto dominante fuera de tamaño
+finito— sugiere que, con solo $80$ configuraciones de entrenamiento por
+temperatura, el ruido estadístico de la estimación domina sobre cualquier
+tendencia sistemática en este rango de $L$; una estadística mayor sería
+necesaria para resolver la tendencia real.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{ml_phase_classifier.png}
+  \caption{Izquierda: salida del clasificador MLP vs.\ $T$, para
+    $L\in\{16,24,32\}$, entrenado ocultando la ventana crítica
+    $|T-T_c|<0.15$. Derecha: esquema de confusión, precisión de prueba
+    menos línea base trivial vs.\ temperatura de corte arbitraria
+    $T_{\rm label}$, promediado sobre 5 realizaciones independientes
+    ($L=24$); barras de error: error estándar de la media.}
+  \label{fig:ml}
+\end{figure}
+
+El panel derecho muestra el resultado del esquema de confusión, promediado
+sobre $5$ realizaciones independientes para suprimir el ruido de las
+particiones más desbalanceadas. Realizaciones individuales (no mostradas)
+pueden exhibir un artefacto espurio cerca de los extremos del rango de
+$T_{\rm label}$ —producto del pequeño número de muestras de prueba en la
+clase minoritaria ahí— que compite con el pico físico real; promediar
+sobre varias realizaciones resuelve este problema y deja una meseta única
+y estadísticamente robusta entre $T_{\rm label}=2.25$ y $2.40$, con máximo
+en $T_{\rm label}=2.35$ (error $\sim 3.6\%$ respecto al valor exacto de
+Onsager, $T_c=2.269$, que cae dentro del borde de esa meseta). Es
+importante notar que el algoritmo nunca recibió $T_c$ como entrada en
+ningún paso: la única información que ve es la regla de corte arbitraria
+$T_{\rm label}$ y las configuraciones de espín crudas; el hecho de que el
+pico de precisión coincida con la física real es enteramente un resultado
+emergente del entrenamiento.
 
 %% ─────────────────────────────────────────────────────────────────────────────
 \section{Conclusiones}
@@ -465,44 +490,46 @@ efectivo y compararlo con mapas de opacidad reconstruidos por muografía.
 %% ─────────────────────────────────────────────────────────────────────────────
 
 \begin{enumerate}
-  \item \textbf{Validación del algoritmo incremental.} El algoritmo de
-        Newman-Ziff, implementado con dos estructuras Union-Find en
-        paralelo (una para estadísticas de tamaño, otra para detección de
-        percolación borde-a-borde), reproduce exactamente los resultados
-        de flood-fill aplicado al mismo conjunto de sitios ocupados
-        (100/100 casos de prueba), y recupera el umbral crítico numérico
-        $p_c \approx 0.593$ \citep{newman2000efficient}.
+  \item \textbf{Termodinámica y escalamiento de tamaño finito.} La
+        simulación reproduce correctamente la transición de fase continua
+        del modelo de Ising 2D; los exponentes críticos $\gamma/\nu$ y
+        $1/\nu$ se recuperan con errores de $\sim 4$--$6\%$ respecto a los
+        valores exactos de Onsager, mientras que $\beta/\nu$ muestra un
+        error mayor ($\sim 35\%$), consistente con las correcciones de
+        escalamiento subdominantes esperadas con estadística modesta.
 
-  \item \textbf{Eficiencia algorítmica.} Newman-Ziff obtiene la curva
-        completa de cualquier observable en función de $p$ en un único
-        barrido de costo $\mathcal{O}(N)$, frente al costo
-        $\mathcal{O}(M \cdot N)$ del enfoque ingenuo para $M$ valores de
-        $p$. La ganancia medida fue de $\sim 5\times$ para 80 valores de
-        $p$, y crece sin cota con la resolución deseada en $p$.
+  \item \textbf{Critical slowing down.} Metropolis exhibe
+        $\tau_{\rm int}\sim L^{1.71}$ en $T_c$, mientras que Wolff
+        permanece en el piso de resolución de la medición para todos los
+        $L$ probados —evidencia directa y cuantitativa de por qué los
+        algoritmos de cluster fueron desarrollados.
 
-  \item \textbf{Exponentes críticos.} Los tres exponentes ($\gamma/\nu$,
-        $\beta/\nu$, $1/\nu$) se recuperaron con errores relativos de
-        $\sim 20$--$40\%$ respecto al valor exacto, usando solo 5 tamaños de
-        red y 200 muestras por tamaño; esto es consistente con las
-        correcciones de escalamiento subdominantes esperadas para tamaños de
-        red modestos y sugiere que una estadística mayor mejoraría la
-        precisión.
+  \item \textbf{Clasificación de fase con ML.} Un MLP de una capa oculta,
+        entrenado únicamente sobre configuraciones de espín crudas y sin
+        haber visto nunca la ventana crítica $|T-T_c|<0.15$ durante el
+        entrenamiento, generaliza correctamente en esa región y recupera
+        $T_c$ con un error de pocos puntos porcentuales, replicando a
+        escala reducida el resultado de Carrasquilla y Melko
+        \citep{carrasquilla2017machine}.
 
-  \item \textbf{Interpretación física.} La percolación de sitios sirve
-        como modelo de juguete conceptual de la conectividad de fracturas
-        y vesículas que, según literatura real de vulcanología física
-        \citep{klug1996permeability,rust2004permeability,heap2017permeability},
-        controla la transición entre erupciones efusivas y explosivas —una
-        pregunta de conectividad de heterogeneidades internas afín, en
-        espíritu, a la que la muografía volcánica busca resolver mediante
-        imagen de densidad.
+  \item \textbf{Esquema de confusión.} Promediado sobre varias
+        realizaciones independientes para suprimir el ruido estadístico de
+        las particiones más desbalanceadas, el esquema de confusión de
+        Van Nieuwenburg et al.\ \citep{vannieuwenburg2017learning} ubica
+        $T_c$ dentro de $\sim 4\%$ del valor exacto \textbf{sin haberla
+        usado nunca como entrada del algoritmo}, confirmando que el
+        clasificador aprende una cantidad genuinamente relacionada con la
+        física de la transición, no una memorización de la etiqueta
+        provista.
 \end{enumerate}
 
-Como trabajo futuro se propone extender el modelo a percolación de enlaces
-(relevante para redes de fracturas discretas) y a tres dimensiones, así
-como explorar percolación con correlaciones espaciales (en vez de
-ocupación i.i.d.) para representar redes de fracturas geológicamente más
-realistas.
+Como trabajo futuro se propone: extender la comparación a una línea base
+no supervisada (análisis de componentes principales sobre las
+configuraciones crudas, siguiendo a Wang \citep{wang2016discovering}),
+aumentar la estadística de entrenamiento para resolver la tendencia de
+tamaño finito del error de $T_c$ estimado, y aplicar el mismo esquema de
+clasificación a otros modelos de espín (Potts, XY) donde la naturaleza de
+la transición es cualitativamente distinta.
 
 %% ─────────────────────────────────────────────────────────────────────────────
 \appendix
@@ -516,14 +543,18 @@ El código fuente completo está disponible públicamente en:
 directorio \texttt{proyecto2/}. Los archivos principales son:
 
 \begin{itemize}
-  \item \texttt{percolation.py}: núcleo — Union-Find, algoritmo incremental
-        de Newman-Ziff, flood-fill ingenuo, constantes críticas.
-  \item \texttt{observables.py}: $\Pi(p)$, $P_\infty(p)$, $S(p)$ para
-        varios $L$.
+  \item \texttt{ising.py}: núcleo — lattice, energía, Metropolis
+        (vectorizado), Wolff, $T_c$ exacta de Onsager.
+  \item \texttt{thermodynamics.py}: observables termodinámicos vs.\ $T$ con
+        errores de bloques/jackknife.
   \item \texttt{finite\_size\_scaling.py}: extracción de exponentes
         críticos y colapso de datos.
-  \item \texttt{algorithm\_comparison.py}: comparación de tiempo de
-        cómputo entre el enfoque ingenuo y Newman-Ziff.
+  \item \texttt{critical\_slowdown.py}: tiempo de autocorrelación
+        integrado, Metropolis vs.\ Wolff.
+  \item \texttt{ising\_ml.py}: clasificador MLP (backprop manual +
+        L-BFGS-B) y esquema de confusión.
+  \item \texttt{nn\_diagram/}: diagrama de arquitectura generado con
+        PlotNeuralNet \citep{iqbal2018plotneuralnet}.
   \item \texttt{proyecto2.ipynb}: notebook integrador con todos los
         resultados.
 \end{itemize}
@@ -536,54 +567,50 @@ directorio del proyecto. El entorno de ejecución se gestiona con
 %% ─────────────────────────────────────────────────────────────────────────────
 \begin{thebibliography}{99}
 
-\bibitem{broadbent1957percolation}
-S.~R.~Broadbent, J.~M.~Hammersley,
-Percolation processes: I. Crystals and mazes,
-\textit{Mathematical Proceedings of the Cambridge Philosophical Society}
-\textbf{53}(3) (1957) 629--641.
+\bibitem{onsager1944crystal}
+L.~Onsager,
+Crystal statistics. I. A two-dimensional model with an order-disorder
+transition,
+\textit{Physical Review} \textbf{65} (1944) 117--149.
 
-\bibitem{stauffer1994introduction}
-D.~Stauffer, A.~Aharony,
-\textit{Introduction to Percolation Theory},
-2nd revised ed., Taylor \& Francis, 1994.
+\bibitem{metropolis1953equation}
+N.~Metropolis, A.~W.~Rosenbluth, M.~N.~Rosenbluth, A.~H.~Teller, E.~Teller,
+Equation of state calculations by fast computing machines,
+\textit{The Journal of Chemical Physics} \textbf{21}(6) (1953) 1087--1092.
 
-\bibitem{kesten1980critical}
-H.~Kesten,
-The critical probability of bond percolation on the square lattice equals 1/2,
-\textit{Communications in Mathematical Physics} \textbf{74}(1) (1980) 41--59.
+\bibitem{wolff1989collective}
+U.~Wolff,
+Collective Monte Carlo updating for spin systems,
+\textit{Physical Review Letters} \textbf{62}(4) (1989) 361--364.
 
-\bibitem{newman2000efficient}
-M.~E.~J.~Newman, R.~M.~Ziff,
-Efficient Monte Carlo algorithm and high-precision results for percolation,
-\textit{Physical Review Letters} \textbf{85} (2000) 4104--4107.
+\bibitem{sokal1997monte}
+A.~D.~Sokal,
+Monte Carlo Methods in Statistical Mechanics: Foundations and New
+Algorithms,
+Cours de Troisième Cycle de la Physique en Suisse Romande, Lausanne, 1989
+(notas de clase, publicadas en \textit{Functional Integration}, Springer,
+1997).
 
-\bibitem{klug1996permeability}
-C.~Klug, K.~V.~Cashman,
-Permeability development in vesiculating magmas: implications for
-fragmentation,
-\textit{Bulletin of Volcanology} \textbf{58}(2-3) (1996) 87--100.
+\bibitem{carrasquilla2017machine}
+J.~Carrasquilla, R.~G.~Melko,
+Machine learning phases of matter,
+\textit{Nature Physics} \textbf{13} (2017) 431--434.
 
-\bibitem{rust2004permeability}
-A.~C.~Rust, K.~V.~Cashman,
-Permeability of vesicular silicic magma: inertial and hysteresis effects,
-\textit{Earth and Planetary Science Letters} \textbf{228}(1-2) (2004) 93--107.
+\bibitem{vannieuwenburg2017learning}
+E.~P.~L.~van Nieuwenburg, Y.-H.~Liu, S.~D.~Huber,
+Learning phase transitions by confusion,
+\textit{Nature Physics} \textbf{13} (2017) 435--439.
 
-\bibitem{giachetti2019bubble}
-T.~Giachetti, T.~Druitt, A.~Burgisser, et al.,
-Bubble Coalescence and Percolation Threshold in Expanding Rhyolitic Magma,
-\textit{Geochemistry, Geophysics, Geosystems} \textbf{20} (2019).
+\bibitem{wang2016discovering}
+L.~Wang,
+Discovering phase transitions with unsupervised learning,
+\textit{Physical Review B} \textbf{94} (2016) 195105.
 
-\bibitem{heap2017permeability}
-M.~J.~Heap, A.~Kushnir, et al.,
-The permeability of fractured rocks in pressurised volcanic and geothermal
-systems,
-\textit{Scientific Reports} \textbf{7} (2017) 5688.
-
-\bibitem{jourde2013muon}
-K.~Jourde, D.~Gibert, J.~Marteau, et al.,
-Density muon radiography of La Soufrière of Guadeloupe volcano: comparison
-with geological, electrical resistivity and gravity data,
-\textit{Geophysical Journal International} \textbf{190}(2) (2013) 1008--1019.
+\bibitem{iqbal2018plotneuralnet}
+H.~Iqbal,
+PlotNeuralNet: Latex code for drawing neural networks for reports and
+presentation,
+\url{https://github.com/HarisIqbal88/PlotNeuralNet}, 2018.
 
 \end{thebibliography}
 

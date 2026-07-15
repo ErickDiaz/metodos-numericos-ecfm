@@ -1,0 +1,67 @@
+% Diagrama de arquitectura del clasificador de fase, generado con las
+% macros de TikZ de PlotNeuralNet (Haris Iqbal, MIT License; ver
+% LICENSE-PlotNeuralNet.txt en este mismo directorio).
+% Compilar: pdflatex architecture.tex  (produce architecture.pdf)
+\documentclass[border=8pt, multi, tikz]{standalone}
+\usepackage{import}
+\usepackage{amsmath,amssymb}
+\subimport{layers/}{init}
+\usetikzlibrary{positioning,calc}
+
+\def\InputColor{rgb:blue,1;green,3;white,7}
+\def\FcColor{rgb:blue,5;red,2.5;white,5}
+\def\OutColor{rgb:magenta,5;black,7}
+
+\begin{document}
+\begin{tikzpicture}
+\tikzstyle{connection}=[ultra thick,every node/.style={sloped,allow upside down},draw=\edgecolor,opacity=0.7]
+
+% ── Capa de entrada: configuración de espines L x L ─────────────────────────
+\pic[shift={(0,0,0)}] at (0,0,0)
+    {Box={
+        name=input,
+        caption={Espines $s_{ij}=\pm1$},
+        xlabel={{" ",}},
+        zlabel=$L$,
+        fill=\InputColor,
+        height=24,
+        width=6,
+        depth=24
+        }
+    };
+
+% ── Capa oculta densa (tanh) ─────────────────────────────────────────────
+\pic[shift={(3.5,0,0)}] at (input-east)
+    {Box={
+        name=hidden,
+        caption={FC + $\tanh$},
+        xlabel={{" ",}},
+        zlabel=$h{=}100$,
+        fill=\FcColor,
+        height=6,
+        width=6,
+        depth=20
+        }
+    };
+
+\draw [connection]  (input-east)  -- node {\midarrow} (hidden-west);
+\node[above, scale=1.1] at ($(input-east)!0.5!(hidden-west)$)
+    {aplanado: $\mathbf{x}\in\mathbb{R}^{L^2}$};
+
+% ── Salida: neurona sigmoide única ──────────────────────────────────────
+\pic[shift={(3.0,0,0)}] at (hidden-east)
+    {Ball={
+        name=output,
+        caption={$p_\theta(\text{ordenado})$},
+        fill=\OutColor,
+        opacity=0.6,
+        logo=$\sigma$,
+        radius=1.0,
+        scale=1
+        }
+    };
+
+\draw [connection]  (hidden-east)  -- node {\midarrow} (output-west);
+
+\end{tikzpicture}
+\end{document}
